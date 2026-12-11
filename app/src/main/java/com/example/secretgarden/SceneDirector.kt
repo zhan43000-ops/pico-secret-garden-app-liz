@@ -2,14 +2,29 @@ package com.example.secretgarden
 
 import android.content.Context
 import android.util.Log
+import com.example.secretgarden.audio.SoundEngine
+import com.example.secretgarden.scenes.garden.BlockLoader
+import com.example.secretgarden.scenes.garden.Boat
 import com.example.secretgarden.scenes.garden.GardenScene
+import com.example.secretgarden.scenes.garden.Interact
 import com.example.secretgarden.scenes.intro.ParticleIntro
 import com.example.secretgarden.scenes.subway.SubwayScene
 import com.pico.spatial.core.container.SpatialViewContent
+import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.OpacityControllerComponent
+import com.pico.spatial.core.ecs.InteractableComponent
+import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.SceneUpdateContext
 import com.pico.spatial.core.ecs.System
+import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.ecs.resource.BlendingMode
+import com.pico.spatial.core.ecs.resource.MaterialCullingMode
+import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
+import com.pico.spatial.core.ecs.resource.ShapeResource
+import com.pico.spatial.core.ecs.resource.UnlitMaterial
+import com.pico.spatial.core.math.Color4
+import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,9 +32,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 场景导演：在同一个 Stage / SpatialView 里挂载、卸载各场景的根实体，并做交叉淡入淡出。
- * 流程：地铁开场 →（轻触第一章文字）→ 粒子开场过渡 → 秘密花园。
- * 粒子开场与花园共享花园坐标系（粒子聚合成鸟门场景，随后花园分块常驻），所以 intro 由 GardenScene 启动。
+ * 场景导演：在同一个 Stage / SpatialView 里挂载、卸载各场景的根实体。
+ * 流程：地铁开场 →（轻触第一章文字，地铁自己播放退场：绘本飞向观者、粒子飘散、变黑、"第 一 章"）
+ *       → 粒子开场过渡（白色散点聚合成鸟门）→ 秘密花园。
+ *
+ * Stage 用 Mixed（见 AndroidManifest）：不会因为离开安全区而隐藏 3D 内容；
+ * 外面包一层半径 [SKY_R] m、只画内表面（剔除 FRONT）的暗色天空球，看不到透视画面，效果接近全沉浸。
+ * 拖拽笼：世界原点周围 6 块 10 m × 10 m × 1 cm 的隐形碰撞板拼成正方体，接收拖拽手势，
+ *       把位移加到当前场景（地铁根实体 / 花园分块），用"山就我"的方式在模拟器里漫游。
  *
  * 调试（getExternalFilesDir 下的文件）：
  *   start     内容为 "garden" 时跳过地铁直接进花园
@@ -27,6 +47,8 @@ import kotlinx.coroutines.launch
  */
 object SceneDirector {
     private const val TAG = "SceneDirector"
+    private const val SKY_R = 40f
+    const val CAGE_NAME = "drag_cage"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     lateinit var cfg: SceneConfig
         private set
@@ -36,6 +58,11 @@ object SceneDirector {
         private set
     private var subway: SubwayScene? = null
     private var switching = false
+    private var sky: Entity? = null
+    private val cage = Entity().also { it.setName(CAGE_NAME) }
+    /** 拖拽累计位移（m，Stage 坐标） */
+    var shift = Vector3(0f, 0f, 0f)
+        private set
 
     suspend fun start(ctx: Context, c: SpatialViewContent) {
         app = ctx; content = c; cfg = SceneConfig.load(ctx)
@@ -45,6 +72,7 @@ object SceneDirector {
         ParticleIntro.SPLAT_FADE = cfg.f("intro", "splatFade", ParticleIntro.SPLAT_FADE)
         ParticleIntro.POINTS_FADE = cfg.f("intro", "pointsFade", ParticleIntro.POINTS_FADE)
         System.register(DirectorSystem::class.java)
+        addSky(); addCage()
         val first = debugFile("start") ?: cfg.order.first()
         Log.i(TAG, "start order=${cfg.order} first=$first")
         if (first == "subway") mountSubway() else mountGarden()
@@ -55,46 +83,90 @@ object SceneDirector {
 
     val autoplay: Boolean get() = runCatching { java.io.File(app.getExternalFilesDir(null), "autoplay").exists() }.getOrDefault(false)
 
+    /** Mixed 模式下遮住透视画面的天空球（花园挂载后由花园自己的 300 m 天空接管） */
+    private fun addSky() {
+        runCatching {
+            val m = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+                setBaseColor(Color4(0.02f, 0.025f, 0.022f, 1f)); setCullingMode(MaterialCullingMode.FRONT); setApplyToneMapping(false)
+            }
+            val e = Entity(); e.setName("director_sky")
+            e.components[ModelComponent::class.java] = ModelComponent(MeshResource.createSphere(SKY_R), m)
+            content.addEntity(e); sky = e
+        }.onFailure { Log.e(TAG, "sky failed", it) }
+    }
+
+    private fun addCage() {
+        runCatching {
+            val o = cage.convertPositionFrom(Vector3(0f, 0f, 0f), null)   // Stage 世界原点
+            (cage.components[TransformComponent::class.java] ?: TransformComponent().also { cage.components.set(it) }).setPosition(o)
+            val h = 5f; val s = 10f; val th = 0.01f
+            for ((p, size) in listOf(
+                Vector3(h, 0f, 0f) to Vector3(th, s, s), Vector3(-h, 0f, 0f) to Vector3(th, s, s),
+                Vector3(0f, h, 0f) to Vector3(s, th, s), Vector3(0f, -h, 0f) to Vector3(s, th, s),
+                Vector3(0f, 0f, h) to Vector3(s, s, th), Vector3(0f, 0f, -h) to Vector3(s, s, th))) {
+                val wall = Entity(); wall.setName(CAGE_NAME)
+                (wall.components[TransformComponent::class.java] ?: TransformComponent().also { wall.components.set(it) }).setPosition(p)
+                wall.components.set(InteractableComponent())
+                wall.components.set(CollisionComponent(listOf(ShapeResource.createBox(size)), PhysicsMaterialResource()))
+                cage.addChild(wall)
+            }
+            content.addEntity(cage)
+            Log.i(TAG, "drag cage at $o")
+        }.onFailure { Log.e(TAG, "cage failed", it) }
+    }
+
+    fun isCage(e: Entity?): Boolean = e?.getName() == CAGE_NAME
+
+    /** 拖拽笼收到的位移（m）。乘以 scenes.json 的 drag.gain 后加到当前场景。 */
+    fun onDrag(dx: Float, dy: Float, dz: Float) {
+        val g = cfg.f("drag", "gain", 2f)
+        shift = Vector3(shift.x + dx * g, shift.y + dy * g, shift.z + dz * g)
+        subway?.shift = shift
+        BlockLoader.dragShift = shift; BlockLoader.dragDirty = true
+    }
+
     private suspend fun mountSubway() {
         current = "subway"
         val s = SubwayScene(app, cfg)
         subway = s
+        s.shift = shift
         s.mount(content) { requestNext() }
     }
 
     private suspend fun mountGarden() {
         current = "intro"
+        BlockLoader.dragShift = shift
         GardenScene.mount(app, content) { current = "garden"; Log.i(TAG, "scene=garden") }
+        sky?.let { runCatching { content.removeEntity(it) } }; sky = null   // 花园有自己的天空
     }
 
     fun onTap(e: Entity?) {
+        if (isCage(e)) return
         if (current == "subway") subway?.onTap(e)
-        else if (e != null && com.example.secretgarden.scenes.garden.Boat.isTarget(e)) com.example.secretgarden.scenes.garden.BlockLoader.boatToggle = true   // 12-11 上/下叶子船
-        else if (e != null && com.example.secretgarden.scenes.garden.Interact.isTarget(e)) com.example.secretgarden.scenes.garden.Interact.onTap(e)
+        else if (e != null && Boat.isTarget(e)) BlockLoader.boatToggle = true   // 12-11 上/下叶子船
+        else if (e != null && Interact.isTarget(e)) Interact.onTap(e)
     }
 
-    /** 地铁 → 粒子开场：地铁根实体淡出并卸载，再挂载花园（花园先跑粒子开场）。 */
+    /** 地铁退场播完（已变黑并显示"第 一 章"）→ 卸载地铁、挂载花园（花园先跑粒子开场），标题随粒子聚合淡出。 */
     fun requestNext() {
         if (switching || current != "subway") return
         switching = true
         scope.launch {
             val s = subway ?: return@launch
-            val fade = cfg.f("transition", "subwayFadeOut", 1.6f)
-            val root = s.root
-            val oc = OpacityControllerComponent(1f)
-            root.components[OpacityControllerComponent::class.java] = oc
-            val t0 = android.os.SystemClock.elapsedRealtime()
-            while (true) {
-                val k = ((android.os.SystemClock.elapsedRealtime() - t0) / 1000f / fade).coerceIn(0f, 1f)
-                root.components[OpacityControllerComponent::class.java]?.opacity = 1f - k * k * (3 - 2 * k)
-                if (k >= 1f) break
-                delay(16)
-            }
-            delay((cfg.f("transition", "blackHold", 0.4f) * 1000).toLong())
             s.unmount(content)
             subway = null
             Log.i(TAG, "subway unmounted -> intro")
+            SoundEngine.masterTarget = 0f
             mountGarden()
+            // 标题在粒子开始聚合后淡出，然后收走
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                val k = ((android.os.SystemClock.elapsedRealtime() - t0) / 1000f / 1.2f).coerceIn(0f, 1f)
+                s.fadeTitle(1f - k)
+                if (k >= 1f) break
+                delay(16)
+            }
+            runCatching { content.removeEntity(s.overlay) }; runCatching { s.overlay.destroy(true) }
             switching = false
         }
     }

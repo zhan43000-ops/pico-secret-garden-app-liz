@@ -119,6 +119,11 @@ internal class ReflectionHead(ctx: Context, eye: Vector3, curve: (Float, Float) 
         else { fadeT = 0f; pulse = 0.965f }
     }
 
+    /** 进入第一章时隐藏（整体淡出的透明排序会让它透过投影画面） */
+    fun hide() {
+        for ((e, _) in layers) e.components[com.pico.spatial.core.ecs.ModelComponent::class.java]?.isVisible = false
+    }
+
     /** targetYaw/targetPitch：头显当前朝向（度） */
     fun tick(dt: Float, targetYaw: Float, targetPitch: Float) {
         val k = 55f; val c = 2f * sqrt(k)

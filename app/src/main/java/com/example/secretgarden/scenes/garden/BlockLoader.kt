@@ -51,6 +51,9 @@ object BlockLoader {
     const val WALK_SPEED = 0.2f   // 12-11 user: 3x slower than 0.6
     /** set by a tap on the boat (HomeStage) or the A / X button; handled in the walk loop */
     @Volatile var boatToggle = false
+    /** secret-garden-app 拖拽笼：整体平移花园（m，Stage 坐标），由 SceneDirector 写入 */
+    @Volatile var dragShift = Vector3(0f, 0f, 0f)
+    @Volatile var dragDirty = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val loaded = LinkedHashMap<String, Entity>()
     private val offsets = HashMap<Entity, Vector3>()
@@ -113,7 +116,7 @@ object BlockLoader {
             val rx = c * cam.x + s * cam.z; val rz = -s * cam.x + c * cam.z
             root.components[TransformComponent::class.java]?.apply {
                 setScaleVector(Vector3(1f, 1f, 1f)); setQuaternion(Quat(Vector3(0f, 1f, 0f), a))
-                setPosition(Vector3(head.x - rx, head.y - cam.y, head.z - rz))
+                setPosition(Vector3(head.x - rx + dragShift.x, head.y - cam.y + dragShift.y, head.z - rz + dragShift.z))
             }
             for (e in offsets.keys) place(e, root)   // blocks + trash splats
         }
@@ -198,6 +201,7 @@ object BlockLoader {
                         dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray() }
                     val sx = dbgStick?.get(0) ?: lx; val sy = dbgStick?.get(1) ?: ly; val tr = dbgStick?.get(2) ?: rx
                     var moved = false
+                    if (dragDirty) { dragDirty = false; moved = true }
                     if (now - lastBoatDbg > 500) { lastBoatDbg = now
                         java.io.File(ext, "boat").takeIf { it.exists() }?.let { f -> val v = f.readText().trim(); f.delete()
                             if ((v == "on") != Boat.riding) boatToggle = true } }

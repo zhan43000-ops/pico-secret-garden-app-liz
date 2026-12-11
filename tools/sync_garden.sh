@@ -48,4 +48,6 @@ for f in "$K/garden"/*.kt; do
     sed -i '' 's/^import android.util.Log$/import android.util.Log\nimport com.example.secretgarden.scenes.intro.ParticleIntro/' "$f"
   fi
 done
+# 本仓库对花园代码的补丁（拖拽笼平移花园）；上游改动导致打不上时会报错，需要手动合并
+( cd "$ROOT" && git apply --3way patches/garden-drag.patch ) || echo "⚠️ patches/garden-drag.patch 未能自动应用，请手动合并" >&2
 echo "同步完成：$(ls "$A/garden" | wc -l | tr -d ' ') 个花园资源，$(ls "$CONTENT" | wc -l | tr -d ' ') 个源文件。请用 git diff 审查。"

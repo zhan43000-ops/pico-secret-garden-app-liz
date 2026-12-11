@@ -1,28 +1,28 @@
 --------- beginning of main
-12-11 10:21:44.464  4110  4110 I SceneDirector: start order=[subway, intro, garden] first=subway
-12-11 10:21:48.979  4110  4110 I SubwayScene: mounted; HMD position=Vector3(x=0.0, y=1.65, z=0.0) origin=Vector3(x=0.0, y=0.0, z=-0.25599998)
-12-11 10:21:52.940  4110  4110 I SubwayScene: hands shown at t=4.0107865 tracker=true
-12-11 10:21:57.404  4110  4110 I SubwayScene: hands locked at t=7.70663
-12-11 10:22:01.256  4110  4110 I SubwayScene: hands shattered at t=11.134854
-12-11 10:22:06.830  4110  4110 I SubwayScene: book rising at t=16.719486
-12-11 10:22:11.815  4110  4110 I SubwayScene: chapter 1 ready at t=21.716383
-12-11 10:22:17.832  4110  4110 I SubwayScene: autoplay tap chapter 1
-12-11 10:22:20.651  4110  4110 I SceneDirector: subway unmounted -> intro
-12-11 10:22:21.148  4110  4110 I GardenScene: readHead pos=Vector3(x=0.0, y=1.65, z=0.0) yawDeg=0.0 found=true
-12-11 10:22:21.272  4110  4110 I GardenBlocks: start blocks=[bird, creekbrush] spin=0.0 perf=false at=null s=null tour=true len=11.427249
-12-11 10:22:21.836  4110  4110 I SceneDirector: scene=garden
-12-11 10:22:22.613  4110  4110 I GardenBlocks: LOAD bird (302123 splats) in 1314 ms; live=[bird] splats=302123 perfMode=false
-12-11 10:22:23.516  4110  4110 I ParticleIntro: intro started: 289758 points, vertexDynamic=true
-12-11 10:22:27.212  4110  4110 I GardenBlocks: meshes loaded in 5875 ms
-12-11 10:22:28.306  4110  4110 I ParticleIntro: intro done at t=4.207827 probe=null
-12-11 10:22:28.324  4110  4110 I GardenBlocks: intro finished
-12-11 10:22:33.715  4110  4110 I GardenBlocks: LOAD creekbrush (1790000 splats) in 5390 ms; live=[bird, creekbrush] splats=2092123 perfMode=false
-12-11 10:22:33.715  4110  4110 I GardenBlocks: ready, all blocks resident: [bird, creekbrush] splats=2092123
-12-11 10:22:34.672  4110  4110 I GardenBlocks: controller start=PENDING support=DEVICE_NOT_SUPPORTED
-12-11 10:22:37.598  4110  4110 I GardenBlocks: STAT s=2.1 uiFps=34 nativeMB=87
-12-11 10:22:39.587  4110  4110 I GardenBlocks: STAT s=4.1 uiFps=30 nativeMB=87
-12-11 10:22:41.607  4110  4110 I GardenBlocks: STAT s=6.1 uiFps=27 nativeMB=87
-12-11 10:22:43.619  4110  4110 I GardenBlocks: STAT s=8.1 uiFps=28 nativeMB=87
-12-11 10:22:45.711  4110  4110 I GardenBlocks: STAT s=10.2 uiFps=25 nativeMB=87
-12-11 10:22:47.010  4110  4110 I GardenBlocks: TOUR END (dock)
-12-11 10:22:47.850  4110  4110 I GardenBlocks: STAT s=11.4 uiFps=31 nativeMB=87
+12-11 18:37:40.435  4692  4692 I SceneDirector: drag cage at Vector3(x=0.0, y=0.0, z=0.0)
+12-11 18:37:40.443  4692  4692 I SceneDirector: start order=[subway, intro, garden] first=subway
+12-11 18:38:00.355  4692  4692 I SubwayScene: mounted; HMD position=Vector3(x=0.0, y=1.65, z=0.0) origin=Vector3(x=0.0, y=0.0, z=-0.25599998)
+12-11 18:38:01.115  4692  4692 I SoundEngine: tts init status=-1 ready=false
+12-11 18:38:01.116  4692  4692 I SoundEngine: started
+12-11 18:38:15.540  4692  4692 I SubwayScene: carriage visible at t=5.855734
+12-11 18:38:21.174  4692  4919 I SoundEngine: tts not ready, chime only: 列车前方到站，秘密花园。
+12-11 18:38:23.967  4692  4692 I SubwayScene: hands shown at t=9.880755 tracker=true
+12-11 18:38:31.459  4692  4692 I SubwayScene: hands locked at t=13.541438
+12-11 18:38:36.235  4692  4692 I SubwayScene: hands shattered at t=16.953196
+12-11 18:38:41.837  4692  4692 I SubwayScene: book rising at t=22.547876
+12-11 18:38:45.105  4692  4692 I SubwayScene: book open at t=25.639324
+12-11 18:38:46.424  4692  4692 I SubwayScene: chapter 1 projection rising at t=26.833488
+12-11 18:38:50.108  4692  4692 I SubwayScene: chapter 1 ready at t=29.257393
+12-11 18:38:51.451  4692  4692 I HoloProjection: state=RISING t=3.4102657 particles ms=44.555374
+12-11 18:38:56.242  4692  4692 I HoloProjection: state=ON t=6.7672787 particles ms=56.258293
+12-11 18:38:58.469  4692  4692 I SubwayScene: autoplay tap chapter 1
+12-11 18:38:58.469  4692  4692 I SubwayScene: chapter 1 tapped -> exit sequence
+12-11 18:39:00.262  4692  4692 I HoloProjection: state=LEAVING t=1.4788557 particles ms=45.122208
+12-11 18:39:01.709  4692  4692 I SubwayScene: exit done at t=37.875877 -> next scene
+12-11 18:39:01.839  4692  4692 I SceneDirector: subway unmounted -> intro
+12-11 18:39:01.977  4692  4692 I GardenScene: readHead pos=Vector3(x=0.0, y=1.65, z=0.0) yawDeg=0.0 found=true
+12-11 18:39:01.995  4692  4692 I GardenBlocks: start blocks=[bird, creekbrush] spin=0.0 perf=false at=null s=null tour=false len=11.427249
+12-11 18:39:02.538  4692  4692 I SceneDirector: scene=garden
+12-11 18:39:02.982  4692  4692 I GardenBlocks: LOAD bird (302123 splats) in 976 ms; live=[bird] splats=302123 perfMode=false
+12-11 18:39:04.060  4692  4692 I ParticleIntro: intro started: 289758 points, vertexDynamic=true
+12-11 18:39:12.677  4692  4692 I GardenBlocks: meshes loaded in 10661 ms

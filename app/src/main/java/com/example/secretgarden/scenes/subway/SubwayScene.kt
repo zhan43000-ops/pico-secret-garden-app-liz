@@ -10,14 +10,17 @@ import android.graphics.Typeface
 import android.util.Log
 import com.example.secretgarden.SceneConfig
 import com.example.secretgarden.SceneDirector
+import com.example.secretgarden.audio.SoundEngine
 import com.example.secretgarden.scenes.subway.Geo.add
 import com.example.secretgarden.scenes.subway.Geo.mul
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
+import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.resource.BlendingMode
+import com.pico.spatial.core.ecs.resource.MaterialCullingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
@@ -32,23 +35,30 @@ import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * 地铁开场（网页 index.html 的原生重做；静态布局沿用 SubwayStagePreview/content/SubwayScene.kt）。
  * 单位 m，root 原点在脚下地面，+Y 上，-Z 向前，眼睛在 (0, EYE_Y, 0)；启动时按头显位置整体平移。
  *
- * 时间线：进入 → [handsDelay] 秒后出现双手引导 → 双手对齐、锁定确认 [lockDuration] →
- * 手绘手碎裂飘散 → 确认开始后第 [bookDelayAfterLock] 秒绘本在正中升起翻开 →
- * 第一章投影（池塘插画 ch1_a）+ 发光文字 → 轻触文字 → SceneDirector 切到粒子开场 / 花园。
+ * 时间线（与网页一致）：
+ *  "夜 行 列 车" 标题卡 → 车厢从黑暗中淡入 → 2.5 s 后报站"列车前方到站，秘密花园。"
+ *  → [handsDelay] 秒后双手引导 → 对齐、锁定 → 碎裂飘散 → 锁定后第 [bookDelayAfterLock] 秒绘本升起翻开（阅读角度）
+ *  → 第一章投影浮起（书本放平、略下沉；粒子从书页螺旋升起汇成池塘插画，光锥、花粉、花瓣、蝴蝶、发光文字）
+ *  → 轻触文字 → 绘本放大飞向观者、粒子向上飘散、车厢变黑、"第 一 章" 标题 → SceneDirector 切到粒子开场 / 花园
+ * 点右页（第二章）：书页轻摇，提示"第二章 尚未开启 · 敬请期待"。
+ * 声音：轰鸣 / 轮轨 / 隧道掠过 / 报站 / 八音盒 / 鸟鸣 / 锁定提示（SoundEngine）。
  */
 class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     companion object {
         private const val TAG = "SubwayScene"
-        const val TEXT_NAME = "ch1_text"
 
         // 全景弧面（与网页 curvePos 相同）
         private const val D = 1.4f
@@ -65,53 +75,88 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         private const val BW = 0.33f
         private const val BH = 0.355f
         private const val BT = 0.034f
-        private const val TILT = 1.30f
+        private const val TILT = 1.30f          // 平放（投影时）
+        private const val READ_TILT = 0.32f     // 阅读角度（刚翻开时）
     }
 
     private val eyeY = cfg.f("subway", "eyeY", 1.25f)
+    private val introCard = cfg.f("subway", "introCard", 3.0f)
+    private val fadeIn = cfg.f("subway", "fadeIn", 2.8f)
     private val handsDelay = cfg.f("subway", "handsDelay", 4f)
     private val bookDelay = cfg.f("subway", "bookDelayAfterLock", 9f)
-    private val bookRise = cfg.f("subway", "bookRise", 1.8f)
+    private val bookRise = cfg.f("subway", "bookRise", 1.5f)
     private val bookOpen = cfg.f("subway", "bookOpen", 1.6f)
-    private val holoFade = cfg.f("subway", "holoFade", 1.6f)
+    private val autoHolo = cfg.f("subway", "autoChapterAfterOpen", 1.2f)
+    private val exitDur = cfg.f("subway", "exitDuration", 2.6f)
 
     val root = Entity().also { it.setName("SubwayRoot") }
+    /** 标题卡、第一章标题：不受车厢淡入淡出影响，地铁卸载后由 SceneDirector 收走 */
+    val overlay = Entity().also { it.setName("SubwayOverlay") }
     private val eye = Vector3(0f, eyeY, 0f)
     private var k = 0.0012f
+    private lateinit var panoMat: UnlitMaterial
     private lateinit var refl: ReflectionHead
     private lateinit var hands: HandGuide
     private lateinit var book: Entity
     private lateinit var rightPage: Entity
-    private lateinit var holo: Entity
-    private lateinit var textMat: UnlitMaterial
+    private lateinit var haloMat: UnlitMaterial
+    private lateinit var holo: HoloProjection
+    private lateinit var dust: QuadParticles
+    private val dustR = FloatArray(140 * 4)
+    private lateinit var cardMat: UnlitMaterial
+    private lateinit var titleMat: UnlitMaterial
+    private lateinit var hintMat: UnlitMaterial
     private val bookSpine = Vector3(0f, eyeY - 0.32f, -0.70f)
-    private val u = Vector3(0f, cos(TILT), -sin(TILT))      // 书页"向上"方向（后倾）
+    private val u = Vector3(0f, cos(TILT), -sin(TILT))      // 书页"向上"方向（平放时后倾）
     private val n = Vector3(0f, sin(TILT), cos(TILT))       // 书页法线
 
     private val hmd = HMDTrackingProvider()
     private var handTracker: HandTrackingProvider? = null
     private var onNext: () -> Unit = {}
 
+    // 位置：base = Stage 原点 + 头显平移；shift = 拖拽笼的整体位移；sway = 车厢晃动
+    private var base = Vector3(0f, 0f, 0f)
+    var shift = Vector3(0f, 0f, 0f)
+
+    enum class Phase { CARD, FADE_IN, FREE, EXIT, DONE }
+    var phase = Phase.CARD
+        private set
     private var time = 0f
+    private var phaseT = 0f
+    private var freeT = 0f
+    private var announced = false
     private var lockAt = -1f
     private var bookT = -1f
-    private var textReady = false
-    private var readyAt = 0f
+    private var bookOpened = false
+    private var tilt = READ_TILT
+    private var drop = 0f
+    private var page2Shake = 0f
+    private var hintT = 0f
     private var autoSimDone = false
     private var tapped = false
+    private var readyAt = -1f
+    // 列车：轨缝颠簸、弯道侧倾、会车
+    private var nextBump = 1.5f; private val bumps = ArrayList<Float>(); private var bumpY = 0f; private var bumpV = 0f
+    private var lean = 0f; private var leanT = 0f; private var nextCurve = 14f
+    private var passT = 8f; private var whooshed = false
+    private var nextChirp = 0f
 
     suspend fun mount(content: SpatialViewContent, next: () -> Unit) {
         onNext = next
         build()
         content.addEntity(root)
+        content.addEntity(overlay)
         // SpatialView 自身有原点偏移：先把根实体对齐到 Stage 世界原点（脚下地面），再按头显位置平移
         val o = root.convertPositionFrom(Vector3(0f, 0f, 0f), null)
-        Geo.pose(root, o)
+        base = o; applyPose()
+        Geo.opacity(root, 0f)
         runCatching { hmd.start() }.onFailure { Log.e(TAG, "hmd start failed", it) }
         handTracker = runCatching { HandTrackingProvider().also { it.start() } }.onFailure { Log.w(TAG, "hand tracking unavailable", it) }.getOrNull()
-        val pose = withTimeoutOrNull(5000) { runCatching { hmd.dataFlow.first { it.hmdPose.position.y > 0.3f }.hmdPose.position }.getOrNull() }
+        val pose = withTimeoutOrNull(3000) { runCatching { hmd.dataFlow.first { it.hmdPose.position.y > 0.3f }.hmdPose.position }.getOrNull() }
         Log.i(TAG, "mounted; HMD position=$pose origin=$o")
-        if (pose != null) Geo.pose(root, Vector3(o.x + pose.x, o.y + pose.y - eyeY, o.z + pose.z))
+        if (pose != null) { base = Vector3(o.x + pose.x, o.y + pose.y - eyeY, o.z + pose.z); applyPose() }
+        SoundEngine.trainTarget = 1f; SoundEngine.natureTarget = 0f
+        SoundEngine.start(ctx)
     }
 
     fun unmount(content: SpatialViewContent) {
@@ -120,26 +165,36 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         runCatching { root.destroy(true) }
     }
 
+    private fun applyPose() {
+        val sway = Vector3(0.003f * sin(time * 0.61f) + lean * 0.003f, bumpY * 0.8f, 0f)
+        val p = add(base, shift, sway)
+        Geo.pose(root, p, Quat(Vector3(0f, 0f, 1f), lean * 0.003f))
+        Geo.pose(overlay, add(base, shift))
+    }
+
     // ---------------- 搭建 ----------------
     private fun build() {
         root.addChild(ModelEntity(MeshResource.createSphere(8f), Geo.solid(Color4(0.05f, 0.06f, 0.055f, 1f))))
-        root.addChild(ModelEntity(panoMesh(), Geo.textured(Geo.bitmap(ctx, "subway/pano.jpg"), BlendingMode.OPAQUE)))
+        panoMat = Geo.textured(Geo.bitmap(ctx, "subway/pano.jpg"), BlendingMode.OPAQUE)
+        root.addChild(ModelEntity(panoMesh(), panoMat))
         refl = ReflectionHead(ctx, eye) { rx, ry -> curve(rx, ry, k) }
         root.addChild(refl.entity)
         hands = HandGuide(ctx, eye,
             SceneDirector.cfg.f("subway", "lockDuration", 1.6f), SceneDirector.cfg.f("subway", "shatterDuration", 1.6f),
             SceneDirector.cfg.f("subway", "simAlign", 1.2f),
-            onLocked = { lockAt = time; Log.i(TAG, "hands locked at t=$time") },
+            onLocked = { lockAt = time; SoundEngine.lock(); Log.i(TAG, "hands locked at t=$time") },
             onDone = { Log.i(TAG, "hands shattered at t=$time") })
         buildBook()
-        buildHolo()
+        holo = HoloProjection(ctx, -BW / 2f)
+        Geo.pose(holo.root, add(bookSpine, mul(n, BT / 2f)))
+        buildDust()
+        buildOverlay()
     }
 
     /** 绘本：book 实体原点在书脊；右页绕书脊（u 轴）从合上（-π，封面朝上）翻到摊开（0）。 */
     private fun buildBook() {
         book = Entity().also { it.setName("book") }
         val top = mul(n, BT / 2f)
-        val o = Vector3(0f, 0f, 0f)
         fun q(x0: Float, x1: Float, off: Vector3, mirror: Boolean = false): MeshResource {
             val uv = if (mirror) listOf(Vector2(1f, 0f), Vector2(0f, 0f), Vector2(0f, 1f), Vector2(1f, 1f))
             else listOf(Vector2(0f, 0f), Vector2(1f, 0f), Vector2(1f, 1f), Vector2(0f, 1f))
@@ -147,51 +202,72 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
                 add(off, Vector3(x0, 0f, 0f), mul(u, -BH / 2f)), add(off, Vector3(x1, 0f, 0f), mul(u, -BH / 2f)),
                 add(off, Vector3(x1, 0f, 0f), mul(u, BH / 2f)), add(off, Vector3(x0, 0f, 0f), mul(u, BH / 2f)), uv)
         }
-        val board = Geo.solid(Color4(0.32f, 0.27f, 0.2f, 1f))
-        // 左半：书板 + 第一页
+        fun board(x0: Float, x1: Float) = Geo.quad(
+            add(Vector3(x0, 0f, 0f), mul(u, -BH / 2f - 0.012f)), add(Vector3(x1, 0f, 0f), mul(u, -BH / 2f - 0.012f)),
+            add(Vector3(x1, 0f, 0f), mul(u, BH / 2f + 0.012f)), add(Vector3(x0, 0f, 0f), mul(u, BH / 2f + 0.012f)))
+        val boardMat = Geo.solid(Color4(0.32f, 0.27f, 0.2f, 1f))
+        // 书背后的暖色光晕（投影亮起后变淡）
+        haloMat = Geo.textured(Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).also { b ->
+            Canvas(b).drawRect(0f, 0f, 256f, 256f, Paint().apply {
+                shader = RadialGradient(128f, 128f, 128f, intArrayOf(0x4DFFF0CD, 0x00FFF0CD), null, Shader.TileMode.CLAMP) })
+        }, BlendingMode.ADD).apply { setOpacity(0.55f) }
         book.addChild(ModelEntity(Geo.quad(
-            add(o, Vector3(-BW - 0.012f, 0f, 0f), mul(u, -BH / 2f - 0.012f)), add(o, Vector3(0f, 0f, 0f), mul(u, -BH / 2f - 0.012f)),
-            add(o, Vector3(0f, 0f, 0f), mul(u, BH / 2f + 0.012f)), add(o, Vector3(-BW - 0.012f, 0f, 0f), mul(u, BH / 2f + 0.012f))), board))
+            add(Vector3(-0.55f, 0f, 0f), mul(u, -0.45f), mul(n, -0.06f)), add(Vector3(0.55f, 0f, 0f), mul(u, -0.45f), mul(n, -0.06f)),
+            add(Vector3(0.55f, 0f, 0f), mul(u, 0.45f), mul(n, -0.06f)), add(Vector3(-0.55f, 0f, 0f), mul(u, 0.45f), mul(n, -0.06f))), haloMat))
+        // 左半：书板 + 第一章页
+        book.addChild(ModelEntity(board(-BW - 0.012f, 0f), boardMat))
         book.addChild(ModelEntity(q(-BW, 0f, top), Geo.textured(Geo.bitmap(ctx, "subway/book_page1.jpg"), BlendingMode.OPAQUE)))
-        // 右半：第二页 + 书板 + 封面（摊开时封面在下面，合上时翻到最上面）
+        // 右半：第二章页 + 书板 + 封面（摊开时封面在下面，合上时翻到最上面）
         rightPage = Entity()
         rightPage.addChild(ModelEntity(q(0f, BW, add(top, mul(n, 0.001f))), Geo.textured(Geo.bitmap(ctx, "subway/book_page2.jpg"), BlendingMode.OPAQUE)))
-        rightPage.addChild(ModelEntity(Geo.quad(
-            Vector3(0f, 0f, 0f).let { add(it, mul(u, -BH / 2f - 0.012f)) }, add(Vector3(BW + 0.012f, 0f, 0f), mul(u, -BH / 2f - 0.012f)),
-            add(Vector3(BW + 0.012f, 0f, 0f), mul(u, BH / 2f + 0.012f)), add(Vector3(0f, 0f, 0f), mul(u, BH / 2f + 0.012f))), board))
+        rightPage.addChild(ModelEntity(board(0f, BW + 0.012f), boardMat))
         rightPage.addChild(ModelEntity(q(0f, BW + 0.012f, mul(n, -0.004f), mirror = true), Geo.textured(Geo.bitmap(ctx, "subway/book_cover.jpg"), BlendingMode.OPAQUE)))
         book.addChild(rightPage)
         Geo.pose(rightPage, Vector3(0f, 0f, 0f), Quat(u, -PI.toFloat()))
+        // 两页的点击区域
+        for ((name, cx) in listOf("page1" to -BW / 2f, "page2" to BW / 2f)) {
+            val hit = Entity().also { it.setName(name) }
+            Geo.pose(hit, add(top, Vector3(cx, 0f, 0f)), Quat(Vector3(1f, 0f, 0f), -TILT))
+            hit.components.set(InteractableComponent())
+            hit.components.set(CollisionComponent(listOf(ShapeResource.createBox(Vector3(BW, BH, 0.02f))), PhysicsMaterialResource()))
+            book.addChild(hit)
+        }
     }
 
-    /** 第一章投影：池塘插画 ch1_a（1272×720）+ 四道光束 + 发光文字（可轻触） */
-    private fun buildHolo() {
-        holo = Entity().also { it.setName("holo") }
-        val top = add(bookSpine, mul(n, BT / 2f))
-        fun h(x: Float, y: Float, z: Float) = add(top, Vector3(x, y, z))
-        val pw = 1.0f
-        val ph = pw * 720f / 1272f
-        val pc = h(0f, 0.07f + ph / 2f, -0.5f)      // 底边与原布局一致
-        val pic = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), pw, ph), Geo.textured(Geo.bitmap(ctx, "subway/ch1_a.jpg"), BlendingMode.OPAQUE))
-        pic.setName(TEXT_NAME); Geo.pose(pic, pc)
-        pic.components.set(InteractableComponent())
-        pic.components.set(CollisionComponent(listOf(ShapeResource.createBox(Vector3(pw, ph, 0.03f))), PhysicsMaterialResource()))
-        holo.addChild(pic)
-        val apex = h(0f, 0.006f, 0f)
-        val corners = listOf(
-            add(pc, Vector3(-pw / 2f, -ph / 2f, 0f)), add(pc, Vector3(pw / 2f, -ph / 2f, 0f)),
-            add(pc, Vector3(pw / 2f, ph / 2f, 0f)), add(pc, Vector3(-pw / 2f, ph / 2f, 0f)),
-        )
-        val beam = Geo.additive(Color4(1f, 0.9f, 0.65f, 1f), 0.10f)
-        for (i in 0 until 4) holo.addChild(ModelEntity(Geo.tri(apex, corners[i], corners[(i + 1) % 4]), beam))
-        val tw = 0.62f
-        val th = tw * 560f / 1400f
-        textMat = textMaterial()
-        val text = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), tw, th), textMat)
-        text.setName(TEXT_NAME); Geo.pose(text, h(0f, 0.16f, -0.22f))
-        text.components.set(InteractableComponent())
-        text.components.set(CollisionComponent(listOf(ShapeResource.createBox(Vector3(tw, th, 0.03f))), PhysicsMaterialResource()))
-        holo.addChild(text)
+    /** 车厢里缓慢飘浮的灰尘（网页 dust） */
+    private fun buildDust() {
+        val r = Random(5)
+        for (i in dustR.indices) dustR[i] = r.nextFloat()
+        dust = QuadParticles(140, Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).also { b ->
+            Canvas(b).drawRect(0f, 0f, 32f, 32f, Paint().apply { shader = RadialGradient(16f, 16f, 16f, 0xFFD1F0DB.toInt(), 0x00D1F0DB, Shader.TileMode.CLAMP) })
+        }, BlendingMode.ADD, Vector3(-2f, 0f, -2f), Vector3(2f, 2.5f, 1f), "dust")
+        root.addChild(dust.entity)
+    }
+
+    private fun buildOverlay() {
+        // "夜 行 列 车" 标题卡（离眼 1.2 m，黑底上发光）
+        cardMat = Geo.textured(card(), BlendingMode.TRANSPARENT).apply { setOpacity(1f) }
+        overlay.addChild(ModelEntity(Geo.rect(add(eye, Vector3(0f, 0.02f, -1.2f)), 0.9f, 0.45f), cardMat))
+        // 进入第一章时的标题
+        titleMat = Geo.textured(Bitmap.createBitmap(1024, 256, Bitmap.Config.ARGB_8888).also { b ->
+            val c = Canvas(b)
+            c.drawText("第 一 章", 512f, 110f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD6E2D4.toInt(); textSize = 64f; textAlign = Paint.Align.CENTER; typeface = Typeface.SERIF })
+            c.drawText("不 弃 微 末 ， 常 常 播 种", 512f, 180f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8FA08D.toInt(); textSize = 30f; textAlign = Paint.Align.CENTER; typeface = Typeface.SERIF })
+        }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
+        overlay.addChild(ModelEntity(Geo.rect(add(eye, Vector3(0f, 0f, -0.9f)), 0.48f, 0.12f), titleMat))
+        // 提示条（第二章未开启等）
+        hintMat = Geo.textured(Bitmap.createBitmap(1024, 96, Bitmap.Config.ARGB_8888).also { b ->
+            Canvas(b).drawText("第二章 尚未开启  ·  敬请期待", 512f, 62f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFE6F0E2.toInt(); textSize = 44f; textAlign = Paint.Align.CENTER; setShadowLayer(10f, 0f, 0f, 0xCC000000.toInt()) })
+        }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
+        overlay.addChild(ModelEntity(Geo.rect(add(eye, Vector3(0f, -0.52f, -0.75f)), 0.42f, 0.04f), hintMat))
+    }
+
+    private fun card(): Bitmap {
+        val b = Bitmap.createBitmap(1024, 512, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        c.drawText("夜  行  列  车", 512f, 220f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB9C8B7.toInt(); textSize = 72f; textAlign = Paint.Align.CENTER; typeface = Typeface.SERIF })
+        c.drawText("建 议 佩 戴 耳 机", 512f, 300f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6F806D.toInt(); textSize = 32f; textAlign = Paint.Align.CENTER })
+        return b
     }
 
     private fun panoMesh(): MeshResource {
@@ -209,14 +285,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
             pos += add(eye, curve(X0 + fu * (X1 - X0), Y0 + fv * (Y1 - Y0), k))
             uv += Vector2(fu, 1f - fv)
         }
-        val idx = ArrayList<Int>()
-        for (j in 0 until ny) for (i in 0 until nx) {
-            val a = j * (nx + 1) + i; val b = a + 1; val c = a + nx + 1; val d = c + 1
-            idx += listOf(a, c, b, b, c, d)
-        }
-        return MeshResource.createWithMeshModel(
-            com.pico.spatial.core.ecs.resource.MeshModel(pos, idx, List(pos.size) { Vector3(0f, 0f, 1f) }, List(pos.size) { com.pico.spatial.core.math.Vector4(1f, 0f, 0f, 1f) }, uv),
-            null, "pano")
+        return Geo.grid(pos, uv, nx, ny, "pano")
     }
 
     private fun curve(rx: Float, ry: Float, k: Float): Vector3 {
@@ -231,48 +300,47 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         return Vector3(x, y, z)
     }
 
-    /** 网页同款发光文字：暖白楷体 + 柔光，背后一层很淡的墨绿薄纱 */
-    private fun textMaterial(): UnlitMaterial {
-        val w = 1400; val h = 560
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val cv = Canvas(bmp)
-        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
-            shader = RadialGradient(w / 2f, h / 2f, w * 0.48f, intArrayOf(0x57122616, 0x29122616, 0x00122616), floatArrayOf(0f, 0.7f, 1f), Shader.TileMode.CLAMP)
-        })
-        val kai = Typeface.create("serif", Typeface.NORMAL)
-        fun line(txt: String, y: Float, size: Float, bold: Boolean, color: Int) {
-            cv.drawText(txt, w / 2f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = if (bold) Typeface.create(kai, Typeface.BOLD) else kai
-                textSize = size; textAlign = Paint.Align.CENTER; this.color = color
-                setShadowLayer(18f, 0f, 0f, 0xF2FFECB4.toInt())
-            })
-        }
-        val ink = 0xFFFFFAEA.toInt()
-        line("第一章", 72f, 42f, false, ink)
-        line("不弃微末，常常播种", 176f, 92f, true, ink)
-        line("其实，改变世界不一定需要做什么惊天动地的大事。", 268f, 58f, false, ink)
-        line("有时，只是弯下腰，拾起一件被遗弃的东西，", 344f, 58f, false, ink)
-        line("就能让一处土地重新焕发生机。", 420f, 58f, false, ink)
-        line("—  轻触文字，走进花园深处  —", h - 34f, 40f, false, 0xF2FFE8AA.toInt())
-        return Geo.textured(bmp, BlendingMode.TRANSPARENT)
-    }
-
-    // ---------------- 运行 ----------------
+    // ---------------- 交互 ----------------
     fun onTap(e: Entity?) {
+        if (phase != Phase.FREE) return
         if (hands.owns(e)) { hands.simulate(); return }
-        var x = e; var isText = false
-        while (x != null) { if (x.getName() == TEXT_NAME) { isText = true; break }; x = x.getParent() }
-        if (isText && textReady && !tapped) {
-            tapped = true
-            Log.i(TAG, "chapter 1 tapped -> next scene")
-            onNext()
+        if (holo.owns(e)) { choose(); return }
+        var x = e
+        while (x != null) {
+            when (x.getName()) {
+                "page1" -> { if (bookOpened && holo.state == HoloProjection.State.OFF) showChapter(); return }
+                "page2" -> { if (bookOpened) { page2Shake = 0.5f; hintT = 2.5f }; return }
+            }
+            x = x.getParent()
         }
     }
 
+    private fun showChapter() {
+        if (holo.state != HoloProjection.State.OFF) return
+        if (holo.root.getParent() == null) root.addChild(holo.root)
+        holo.rise(); SoundEngine.chapter()
+        Log.i(TAG, "chapter 1 projection rising at t=$time")
+    }
+
+    /** 轻触发光文字 → 进入第一章 */
+    private fun choose() {
+        if (tapped || !holo.textReady) return
+        tapped = true
+        Log.i(TAG, "chapter 1 tapped -> exit sequence")
+        holo.leave(); SoundEngine.chapter()
+        phase = Phase.EXIT; phaseT = 0f
+        // 反光人物先隐藏：整体淡出时透明排序会让它透过投影画面
+        refl.hide()
+    }
+
+    // ---------------- 每帧 ----------------
     fun tick(dt0: Float) {
         val dt = dt0.coerceIn(0f, 0.05f)
-        time += dt
-        // 头显朝向 → 反光人物
+        time += dt; phaseT += dt
+        trainMotion(dt)
+        applyPose()
+
+        // 反光人物跟随头显
         val q = runCatching { hmd.latestData?.hmdPose?.rotation }.getOrNull()
         if (q != null) {
             val fx = -2f * (q.x * q.z + q.w * q.y); val fz = -(1f - 2f * (q.x * q.x + q.y * q.y)); val fy = -2f * (q.y * q.z - q.w * q.x)
@@ -281,39 +349,128 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
             refl.tick(dt, -yawLeft, pitchUp)
         } else refl.tick(dt, 0f, 0f)
 
+        updateDust()
+        when (phase) {
+            Phase.CARD -> {
+                cardMat.setOpacity(Geo.smooth(phaseT / 0.8f) * (1f - Geo.smooth((phaseT - introCard + 0.8f) / 0.8f)))
+                if (phaseT >= introCard) { phase = Phase.FADE_IN; phaseT = 0f; cardMat.setOpacity(0f) }
+            }
+            Phase.FADE_IN -> {
+                Geo.opacity(root, Geo.smooth(phaseT / fadeIn))
+                if (phaseT >= fadeIn) {
+                    phase = Phase.FREE; phaseT = 0f
+                    Geo.opacity(root, 1f)
+                    Log.i(TAG, "carriage visible at t=$time")
+                }
+            }
+            Phase.FREE -> free(dt)
+            Phase.EXIT -> exit(dt)
+            Phase.DONE -> {}
+        }
+        // 投影亮起时车厢稍暗、轰鸣减半、风声和鸟鸣出现
+        val e = 1f - 0.32f * holo.dim
+        panoMat.setBaseColor(Color4(e, e, e, 1f))
+        if (phase != Phase.EXIT && phase != Phase.DONE) {
+            SoundEngine.trainTarget = 1f - 0.5f * holo.dim
+            SoundEngine.natureTarget = holo.dim
+            if (holo.dim > 0.5f && time > nextChirp) { SoundEngine.chirp(); nextChirp = time + 1.4f + Random.nextFloat() * 3f }
+        }
+        if (hintT > 0f) { hintT -= dt; hintMat.setOpacity(Geo.smooth(hintT / 0.5f).coerceAtMost(Geo.smooth((2.5f - hintT) / 0.3f))) }
+    }
+
+    private fun trainMotion(dt: Float) {
+        if (time > nextBump) { bumps += time; bumps += time + 0.11f; nextBump = time + 1.05f + Random.nextFloat() * 0.35f
+            if (phase != Phase.CARD) SoundEngine.clack(0.8f + 0.4f * Random.nextFloat()) }
+        while (bumps.isNotEmpty() && bumps[0] <= time) { bumps.removeAt(0); bumpV -= 0.006f }
+        bumpV += (-180f * bumpY - 14f * bumpV) * dt; bumpY += bumpV * dt
+        passT -= dt; if (passT < 0f) { passT = 10f + Random.nextFloat() * 12f; whooshed = false }
+        if (!whooshed && passT < 1.7f) { whooshed = true; if (phase != Phase.CARD) SoundEngine.whoosh() }
+        if (time > nextCurve) { leanT = if (leanT != 0f) 0f else if (Random.nextBoolean()) -1f else 1f; nextCurve = time + if (leanT != 0f) 4f + Random.nextFloat() * 3f else 10f + Random.nextFloat() * 10f }
+        lean += (leanT - lean) * (dt * 0.5f).coerceAtMost(1f)
+    }
+
+    private fun free(dt: Float) {
+        freeT += dt
+        if (!announced && freeT > 2.5f) { announced = true; SoundEngine.announce("列车前方到站，秘密花园。") }
         // 双手引导
-        if (time > handsDelay && hands.state == HandGuide.State.HIDDEN) {
+        if (freeT > handsDelay && hands.state == HandGuide.State.HIDDEN) {
             root.addChild(hands.root); hands.show()
             Log.i(TAG, "hands shown at t=$time tracker=${handTracker != null}")
         }
-        if (SceneDirector.autoplay && !autoSimDone && time > handsDelay + 2.5f) { autoSimDone = true; hands.simulate() }
+        if (SceneDirector.autoplay && !autoSimDone && hands.state == HandGuide.State.WAIT && freeT > handsDelay + 2.5f) { autoSimDone = true; hands.simulate() }
         hands.tick(dt, time, palm(true), palm(false))
 
-        // 绘本：确认开始后 bookDelay 秒升起 → 翻开 → 投影与文字淡入
+        // 绘本：锁定后 bookDelay 秒升起（easeOutBack）→ 翻开（阅读角度）→ 投影时放平、略下沉
         if (lockAt >= 0f && bookT < 0f && time - lockAt >= bookDelay) {
-            bookT = 0f
-            Geo.opacity(book, 0f); root.addChild(book)
+            bookT = 0f; root.addChild(book)
             Log.i(TAG, "book rising at t=$time")
         }
         if (bookT >= 0f) {
             bookT += dt
-            val r = Geo.easeOutCubic(bookT / bookRise)
-            Geo.pose(book, add(bookSpine, Vector3(0f, -0.28f * (1f - r), 0f)))
-            Geo.opacity(book, Geo.smooth(bookT / (bookRise * 0.6f)))
-            val o = Geo.easeInOut((bookT - bookRise) / bookOpen)
-            Geo.pose(rightPage, Vector3(0f, 0f, 0f), Quat(u, -PI.toFloat() * (1f - o)))
-            val ht = bookT - bookRise - bookOpen
-            if (ht >= 0f) {
-                if (holo.getParent() == null) { Geo.opacity(holo, 0f); root.addChild(holo) }
-                Geo.opacity(holo, Geo.smooth(ht / holoFade))
-                if (!textReady && ht >= holoFade) { textReady = true; readyAt = time; Log.i(TAG, "chapter 1 ready at t=$time") }
-            }
-            if (textReady) textMat.setOpacity(0.85f + 0.15f * sin(time * 1.6f))
+            val rise = easeOutBack((bookT / bookRise).coerceIn(0f, 1f))
+            val open = Geo.easeInOut((bookT - bookRise) / bookOpen)
+            if (!bookOpened && bookT >= bookRise + bookOpen) { bookOpened = true; Log.i(TAG, "book open at t=$time") }
+            if (bookOpened && holo.state == HoloProjection.State.OFF && bookT >= bookRise + bookOpen + autoHolo) showChapter()
+            val flat = holo.state != HoloProjection.State.OFF
+            tilt += ((if (flat) TILT else READ_TILT) - tilt) * (dt * 2.4f).coerceAtMost(1f)
+            drop += ((if (flat) 0f else 0.10f) - drop) * (dt * 2.4f).coerceAtMost(1f)
+            poseBook(rise, open, 1f, 0f)
+            haloMat.setOpacity((0.55f + 0.1f * sin(time * 1.2f)) * (1f - (if (flat) 0.7f else 0f)))
         }
-        if (SceneDirector.autoplay && textReady && !tapped && time - readyAt > 6f) {
-            tapped = true; Log.i(TAG, "autoplay tap chapter 1"); onNext()
+        if (page2Shake > 0f) page2Shake -= dt
+        holo.tick(dt, time)
+        if (holo.textReady && readyAt < 0f) { readyAt = time; Log.i(TAG, "chapter 1 ready at t=$time") }
+        if (SceneDirector.autoplay && readyAt >= 0f && !tapped && time - readyAt > 6f) { Log.i(TAG, "autoplay tap chapter 1"); choose() }
+    }
+
+    /** 书本位姿：rise 0..1（升起），open 0..1（翻开），scale 放大，toHead 0..1（飞向观者） */
+    private fun poseBook(rise: Float, open: Float, scale: Float, toHead: Float) {
+        val bob = sin(time * 1.1f) * 0.008f * (if (holo.state != HoloProjection.State.OFF) 0.4f else 1f)
+        var p = add(bookSpine, Vector3(0f, (rise - 1f) * 0.5f + drop + bob, 0f))
+        if (toHead > 0f) p = add(p, mul(Geo.sub(eye, p), toHead * 0.55f))
+        val shake = if (page2Shake > 0f) sin(page2Shake * 60f) * 0.004f * page2Shake * 2f else 0f
+        // 几何按平放（TILT）生成；绕 X 轴转 (TILT - tilt) 回到当前倾角，并带一点摇摆
+        val qx = Quat(Vector3(1f, 0f, 0f), (TILT - tilt) + (1f - rise) * 0.8f)
+        val qy = Quat(Vector3(0f, 1f, 0f), sin(time * 0.7f) * 0.02f)
+        val qz = Quat(Vector3(0f, 0f, 1f), sin(time * 0.9f) * 0.01f)
+        Geo.pose(book, add(p, Vector3(shake, 0f, 0f)), qy.times(qx).times(qz), ((0.5f + 0.5f * rise.coerceAtMost(1f)) * scale).coerceAtLeast(0.001f))
+        Geo.pose(rightPage, Vector3(0f, 0f, 0f), Quat(u, -PI.toFloat() * (1f - open) * 0.985f))
+    }
+
+    private fun exit(dt: Float) {
+        // 0~2.2 s 绘本放大飞向观者；投影粒子飘散 1.4 s；0.6 s 起车厢淡出；1.7 s 标题出现；exitDur 后交给导演
+        val k2 = Geo.easeInOut(phaseT / 2.2f)
+        poseBook(1f, 1f, 1f + k2 * 1.6f, k2)
+        holo.tick(dt, time)
+        val fade = Geo.smooth((phaseT - 0.6f) / 1.8f)
+        Geo.opacity(root, 1f - fade)
+        titleMat.setOpacity(Geo.smooth((phaseT - 1.7f) / 0.6f))
+        SoundEngine.masterTarget = 0.9f * (1f - fade)
+        if (phaseT >= exitDur) {
+            phase = Phase.DONE
+            Log.i(TAG, "exit done at t=$time -> next scene")
+            onNext()
         }
     }
+
+    /** 标题在粒子开场开始后淡出（由 SceneDirector 驱动） */
+    fun fadeTitle(a: Float) = titleMat.setOpacity(a)
+
+    private fun updateDust() {
+        for (i in 0 until 140) {
+            val a = dustR[i * 4]; val b = dustR[i * 4 + 1]; val c = dustR[i * 4 + 2]; val s = dustR[i * 4 + 3]
+            var x = (a - 0.5f) * 3.6f + sin(time * 0.13f + s * 40f) * 0.12f + time * 0.012f * (s - 0.3f)
+            x = x + 1.8f - floor((x + 1.8f) / 3.6f) * 3.6f - 1.8f
+            dust.x[i] = x
+            dust.y[i] = eyeY - 0.6f + b * 1.3f + sin(time * 0.21f + s * 17f) * 0.08f
+            dust.z[i] = -0.35f - c * 1.0f
+            dust.size[i] = 0.004f + s * 0.005f
+            dust.a[i] = (0.5f + 0.5f * sin(time * 0.7f + s * 30f)) * 0.16f * 2.5f
+        }
+        dust.upload()
+    }
+
+    private fun easeOutBack(x: Float): Float { val c1 = 1.4f; val c3 = c1 + 1f; return 1f + c3 * (x - 1f).pow(3) + c1 * (x - 1f).pow(2) }
 
     /** 真实掌心（root 坐标）；没有手部追踪数据时为 null */
     private fun palm(left: Boolean): Vector3? = runCatching {
@@ -321,4 +478,6 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         val hp = (if (left) d.left else d.right) ?: return null
         root.convertPositionFrom(hp.joint(HandJoint.Index.PALM).position, null)
     }.getOrNull()
+
+    @Suppress("unused") private fun unused() = abs(0f) + MaterialCullingMode.NONE.ordinal
 }

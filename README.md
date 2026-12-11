@@ -1,6 +1,6 @@
 # 秘密花园 · Secret Garden（PICO Spatial 应用）
 
-把"地铁开场"和"秘密花园"连成一个完整体验的 PICO Spatial SDK 6.3.4 Stage 应用（Full 沉浸）。
+把"地铁开场"和"秘密花园"连成一个完整体验的 PICO Spatial SDK 6.3.4 Stage 应用（Mixed 模式 + 40 m 天空球，效果接近全沉浸；模拟器里对空中拖拽可整体移动场景）。
 
 ```
 地铁开场（手绘全景车厢 + 车窗反光 + 双手引导 + 绘本第一章）
