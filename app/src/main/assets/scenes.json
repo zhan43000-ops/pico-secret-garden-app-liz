@@ -1,0 +1,25 @@
+{
+  "order": ["subway", "intro", "garden"],
+  "subway": {
+    "eyeY": 1.25,
+    "handsDelay": 4.0,
+    "simAlign": 1.2,
+    "lockDuration": 1.6,
+    "shatterDuration": 1.6,
+    "bookDelayAfterLock": 9.0,
+    "bookRise": 1.8,
+    "bookOpen": 1.6,
+    "holoFade": 1.6
+  },
+  "transition": {
+    "subwayFadeOut": 1.6,
+    "blackHold": 0.4
+  },
+  "intro": {
+    "assemble": 3.0,
+    "window": 0.4,
+    "splatFadeStart": 2.9,
+    "splatFade": 0.8,
+    "pointsFade": 0.5
+  }
+}
