@@ -1,28 +1,67 @@
 --------- beginning of main
-12-11 18:37:40.435  4692  4692 I SceneDirector: drag cage at Vector3(x=0.0, y=0.0, z=0.0)
-12-11 18:37:40.443  4692  4692 I SceneDirector: start order=[subway, intro, garden] first=subway
-12-11 18:38:00.355  4692  4692 I SubwayScene: mounted; HMD position=Vector3(x=0.0, y=1.65, z=0.0) origin=Vector3(x=0.0, y=0.0, z=-0.25599998)
-12-11 18:38:01.115  4692  4692 I SoundEngine: tts init status=-1 ready=false
-12-11 18:38:01.116  4692  4692 I SoundEngine: started
-12-11 18:38:15.540  4692  4692 I SubwayScene: carriage visible at t=5.855734
-12-11 18:38:21.174  4692  4919 I SoundEngine: tts not ready, chime only: 列车前方到站，秘密花园。
-12-11 18:38:23.967  4692  4692 I SubwayScene: hands shown at t=9.880755 tracker=true
-12-11 18:38:31.459  4692  4692 I SubwayScene: hands locked at t=13.541438
-12-11 18:38:36.235  4692  4692 I SubwayScene: hands shattered at t=16.953196
-12-11 18:38:41.837  4692  4692 I SubwayScene: book rising at t=22.547876
-12-11 18:38:45.105  4692  4692 I SubwayScene: book open at t=25.639324
-12-11 18:38:46.424  4692  4692 I SubwayScene: chapter 1 projection rising at t=26.833488
-12-11 18:38:50.108  4692  4692 I SubwayScene: chapter 1 ready at t=29.257393
-12-11 18:38:51.451  4692  4692 I HoloProjection: state=RISING t=3.4102657 particles ms=44.555374
-12-11 18:38:56.242  4692  4692 I HoloProjection: state=ON t=6.7672787 particles ms=56.258293
-12-11 18:38:58.469  4692  4692 I SubwayScene: autoplay tap chapter 1
-12-11 18:38:58.469  4692  4692 I SubwayScene: chapter 1 tapped -> exit sequence
-12-11 18:39:00.262  4692  4692 I HoloProjection: state=LEAVING t=1.4788557 particles ms=45.122208
-12-11 18:39:01.709  4692  4692 I SubwayScene: exit done at t=37.875877 -> next scene
-12-11 18:39:01.839  4692  4692 I SceneDirector: subway unmounted -> intro
-12-11 18:39:01.977  4692  4692 I GardenScene: readHead pos=Vector3(x=0.0, y=1.65, z=0.0) yawDeg=0.0 found=true
-12-11 18:39:01.995  4692  4692 I GardenBlocks: start blocks=[bird, creekbrush] spin=0.0 perf=false at=null s=null tour=false len=11.427249
-12-11 18:39:02.538  4692  4692 I SceneDirector: scene=garden
-12-11 18:39:02.982  4692  4692 I GardenBlocks: LOAD bird (302123 splats) in 976 ms; live=[bird] splats=302123 perfMode=false
-12-11 18:39:04.060  4692  4692 I ParticleIntro: intro started: 289758 points, vertexDynamic=true
-12-11 18:39:12.677  4692  4692 I GardenBlocks: meshes loaded in 10661 ms
+12-11 19:01:50.781  3424  3424 I SceneDirector: drag cage at Vector3(x=0.0, y=0.0, z=0.0)
+12-11 19:01:50.789  3424  3424 I SceneDirector: start order=[subway, intro, garden] first=subway
+12-11 19:01:57.971  3424  3424 I SubwayScene: mounted; HMD position=Vector3(x=0.0, y=1.65, z=0.0) origin=Vector3(x=0.0, y=0.0, z=-0.25599998)
+12-11 19:01:57.976  3424  3424 I SoundEngine: tts init status=-1 ready=false
+12-11 19:01:57.976  3424  3424 I SoundEngine: started
+12-11 19:02:04.112  3424  3424 I SubwayScene: eyes open, carriage visible at t=5.8005347
+12-11 19:02:07.927  3424  3630 I SoundEngine: tts not ready, chime only: 列车前方到站，秘密花园。
+12-11 19:02:08.126  3424  3424 I SubwayScene: hands shown at t=9.816111 tracker=true
+12-11 19:02:11.983  3424  3424 I SubwayScene: hands locked at t=13.5048065
+12-11 19:02:15.481  3424  3424 I SubwayScene: hands shattered at t=16.916574
+12-11 19:02:21.061  3424  3424 I SubwayScene: book rising at t=22.515928
+12-11 19:02:25.443  3424  3424 I SubwayScene: book open at t=26.899559
+12-11 19:02:26.648  3424  3424 I SubwayScene: chapter 1 projection rising at t=28.101828
+12-11 19:02:29.203  3424  3424 I SubwayScene: chapter 1 ready at t=30.5261
+12-11 19:02:29.661  3424  3424 I HoloProjection: state=RISING t=2.8445344 particles ms=33.631084
+12-11 19:02:32.202  3424  3424 I HoloProjection: state=ON t=5.3766937 particles ms=27.16275
+12-11 19:02:35.561  3424  3424 I HoloProjection: state=ON t=8.363393 particles ms=33.451794
+12-11 19:02:35.647  3424  3424 I SubwayScene: autoplay tap chapter 1
+12-11 19:02:35.647  3424  3424 I SubwayScene: chapter 1 tapped -> exit sequence
+12-11 19:02:38.355  3424  3424 I SubwayScene: exit done at t=39.18582 -> next scene
+12-11 19:02:38.388  3424  3424 I SceneDirector: subway unmounted -> intro
+12-11 19:02:38.484  3424  3424 I GardenScene: readHead pos=Vector3(x=0.0, y=1.65, z=0.0) yawDeg=0.0 found=true
+12-11 19:02:38.495  3424  3424 I GardenBlocks: start blocks=[bird, creekbrush] spin=0.0 perf=false at=null s=null tour=false len=11.427249
+12-11 19:02:39.053  3424  3424 I SceneDirector: scene=garden
+12-11 19:02:39.502  3424  3424 I GardenBlocks: LOAD bird (302123 splats) in 952 ms; live=[bird] splats=302123 perfMode=false
+12-11 19:02:40.211  3424  3424 I ParticleIntro: intro started: 289758 points, vertexDynamic=true
+12-11 19:02:44.796  3424  3424 I GardenBlocks: meshes loaded in 6243 ms
+12-11 19:02:47.705  3424  3424 I ParticleIntro: intro done at t=4.223713 probe=null
+12-11 19:02:47.734  3424  3424 I GardenBlocks: intro finished
+12-11 19:02:52.570  3424  3424 I GardenBlocks: LOAD creekbrush (1790000 splats) in 4836 ms; live=[bird, creekbrush] splats=2092123 perfMode=false
+12-11 19:02:52.571  3424  3424 I GardenBlocks: ready, all blocks resident: [bird, creekbrush] splats=2092123
+12-11 19:02:53.926  3424  3424 I GardenBlocks: controller start=PENDING support=DEVICE_NOT_SUPPORTED
+12-11 19:02:56.850  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:02:56.851  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=30 nativeMB=89
+12-11 19:02:59.468  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:02:59.469  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=19 nativeMB=89
+12-11 19:03:01.690  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:01.692  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=5 nativeMB=89
+12-11 19:03:04.086  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:04.088  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=5 nativeMB=89
+12-11 19:03:06.605  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:06.605  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
+12-11 19:03:08.866  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:08.868  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
+12-11 19:03:11.345  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:11.347  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=14 nativeMB=89
+12-11 19:03:13.469  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:13.469  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
+12-11 19:03:15.518  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:15.519  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=1 nativeMB=89
+12-11 19:03:17.540  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:17.540  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
+12-11 19:03:20.349  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:20.349  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
+12-11 19:03:22.420  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:22.421  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=3 nativeMB=89
+12-11 19:03:24.530  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:24.530  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=1 nativeMB=89
+12-11 19:03:27.252  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:27.252  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=5 nativeMB=89
+12-11 19:03:29.360  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:29.360  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=3 nativeMB=89
+12-11 19:03:31.474  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:31.476  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
+12-11 19:03:33.807  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
+12-11 19:03:33.808  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=1 nativeMB=89

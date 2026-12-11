@@ -147,7 +147,7 @@ object SceneDirector {
         else if (e != null && Interact.isTarget(e)) Interact.onTap(e)
     }
 
-    /** 地铁退场播完（已变黑并显示"第 一 章"）→ 卸载地铁、挂载花园（花园先跑粒子开场），标题随粒子聚合淡出。 */
+    /** 地铁退场播完（车厢已变暗，投影粒子正在飘散）→ 卸载地铁、挂载花园（花园先跑粒子开场），粒子飘完后收走。 */
     fun requestNext() {
         if (switching || current != "subway") return
         switching = true
@@ -156,16 +156,16 @@ object SceneDirector {
             s.unmount(content)
             subway = null
             Log.i(TAG, "subway unmounted -> intro")
-            SoundEngine.masterTarget = 0f
             mountGarden()
-            // 标题在粒子开始聚合后淡出，然后收走
-            val t0 = android.os.SystemClock.elapsedRealtime()
+            // 投影粒子继续向四周飘散、变白，和花园粒子开场的聚合叠在一起；飘完再收走
+            var last = android.os.SystemClock.elapsedRealtime()
             while (true) {
-                val k = ((android.os.SystemClock.elapsedRealtime() - t0) / 1000f / 1.2f).coerceIn(0f, 1f)
-                s.fadeTitle(1f - k)
-                if (k >= 1f) break
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (s.tickLeftover((now - last) / 1000f)) break
+                last = now
                 delay(16)
             }
+            SoundEngine.masterTarget = 0f
             runCatching { content.removeEntity(s.overlay) }; runCatching { s.overlay.destroy(true) }
             switching = false
         }

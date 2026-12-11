@@ -104,4 +104,11 @@ internal object Geo {
     fun smooth(x: Float): Float { val t = c01(x); return t * t * (3 - 2 * t) }
     fun easeOutCubic(x: Float): Float { val t = 1 - c01(x); return 1 - t * t * t }
     fun easeInOut(x: Float): Float { val t = c01(x); return if (t < 0.5f) 4 * t * t * t else 1 - (-2 * t + 2).let { it * it * it } / 2 }
+
+    /** 同一 DrawOrderGroup 内按 order 绘制（小的先画）；递归作用于所有带模型的子实体 */
+    fun drawOrder(e: com.pico.spatial.core.ecs.Entity, g: com.pico.spatial.core.ecs.DrawOrderGroup, order: Int) {
+        if (e.components[com.pico.spatial.core.ecs.ModelComponent::class.java] != null)
+            e.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, order))
+        for (c in e.getChildren()) drawOrder(c, g, order)
+    }
 }

@@ -52,6 +52,8 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         const val HW = 1.0f; const val HH = 0.5f; const val HY0 = 0.05f; const val ZP = -0.5f
         private const val GX = 128; private const val GY = 64
         const val TEXT_NAME = "ch1_text"
+        /** 点第一章后粒子飘散的时长（与花园粒子开场重叠衔接） */
+        const val LEAVE = 3.6f
         val TEXT_POS = Vector3(0f, 0.16f, -0.22f)
     }
 
@@ -69,7 +71,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
 
     // ---------- 1) 画面粒子 ----------
     private val img = QuadParticles(GX * GY, dotTex(64, 0.36f), BlendingMode.TRANSPARENT,
-        Vector3(-1.5f, -0.5f, -1.2f), Vector3(1.5f, 1.6f, 0.8f), "holo_img")
+        Vector3(-3f, -0.6f, -1.2f), Vector3(3f, 2.6f, 2.6f), "holo_img")
     private val pu = FloatArray(GX * GY); private val pv = FloatArray(GX * GY)
     private val rr = FloatArray(GX * GY * 4)
     private val cr = FloatArray(GX * GY); private val cg = FloatArray(GX * GY); private val cb = FloatArray(GX * GY)
@@ -232,6 +234,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         state = State.LEAVING; t = 0f; textPulse = 1f
     }
 
+    val finished: Boolean get() = state == State.LEAVING && t > LEAVE + 0.1f
     val textReady: Boolean get() = state == State.ON || (state == State.RISING && t > 2.4f)
 
     fun tick(dt: Float, time: Float) {
@@ -243,7 +246,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         val rise: Float; val burst: Float; val beam: Float; val beamOp: Float; val moteOp: Float; val vis: Float; val textOp: Float
         if (state == State.LEAVING) {
             val k = c01(t / 1.4f); vis = 1 - k
-            rise = 1f; burst = sm(k); beam = 1f; beamOp = 1 - k; moteOp = 1 - k
+            rise = 1f; burst = c01(t / LEAVE); beam = 1f; beamOp = 1 - k; moteOp = 1 - k
             emitGlowMat.setOpacity((1 - k) * 0.8f); lensMat.setOpacity((1 - k) * 0.8f)
             textOp = vis
         } else {
@@ -272,13 +275,14 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
 
         frame++
         val t0 = android.os.SystemClock.elapsedRealtimeNanos()
-        if (frame % 2 == 0) updateImage(time, rise, burst) else updateMotes(time, moteOp)
+        if (state == State.LEAVING || frame % 2 == 0) updateImage(time, rise, burst)
+        if (frame % 2 == 1) updateMotes(time, moteOp)
         val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t0) / 1e6f
         if (frame % 90 == 0) android.util.Log.i("HoloProjection", "state=$state t=$t particles ms=$ms")
         val fl = if (state == State.RISING || state == State.ON) c01((t - 1.2f) / 1.5f) else vis
         updateFlutter(time, fl)
         updateButterflies(time, fl)
-        if (state == State.LEAVING && t > 1.6f) { img.setVisible(false); motes.setVisible(false); flutter.setVisible(false) }
+        if (state == State.LEAVING && t > LEAVE + 0.1f) { img.setVisible(false); motes.setVisible(false); flutter.setVisible(false) }
     }
 
     private fun ease(x: Float) = if (x < 0.5f) 4 * x * x * x else 1 - (-2 * x + 2).let { it * it * it } / 2
@@ -310,13 +314,18 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
             var px = sx + (tx - sx) * e + cos(ang) * 0.12f * se
             var py = sy + (ty - sy) * e + se * 0.06f
             var pz = sz + (tz - sz) * e + sin(ang) * 0.12f * se
-            px += (r0 - 0.5f) * 0.5f * burst; py += (0.3f + r1 * 0.4f) * burst; pz += ((r2 - 0.5f) * 0.4f + 0.2f) * burst
+            // 离场：画面像一阵风一样散开，向四周和观者身边飘去，并渐渐变成花园粒子开场那种白色光点
+            val bk = 1f - (1f - burst).let { it * it * it }
+            px += ((tx) * 2.4f + (r0 - 0.5f) * 1.4f) * bk
+            py += ((ty - (HY0 + HH * 0.5f)) * 2.6f + (r1 - 0.5f) * 0.9f + 0.25f) * bk
+            pz += (0.4f + r2 * 1.8f) * bk
             img.x[i] = px; img.y[i] = py; img.z[i] = pz
-            img.size[i] = 0.014f * (0.92f + 0.22f * r1 + (1f - e) * 0.6f + loose * 0.4f)
+            img.size[i] = 0.0105f * (0.92f + 0.22f * r1 + (1f - e) * 0.6f + loose * 0.4f) * (1f + burst * 0.6f)
             val warm = 1f - e
-            img.r[i] = cr[i] + 0.07f * warm; img.g[i] = cg[i] + 0.06f * warm; img.b[i] = cb[i] + 0.02f * warm
+            val wh = Geo.smooth(burst * 1.6f)
+            img.r[i] = (cr[i] + 0.07f * warm) * (1 - wh) + wh; img.g[i] = (cg[i] + 0.06f * warm) * (1 - wh) + wh; img.b[i] = (cb[i] + 0.02f * warm) * (1 - wh) + wh
             val alive = if (e > 0.001f) 1f else 0f
-            img.a[i] = (0.93f + 0.07f * sin(time * 2f + r0 * 50f)) * (0.3f + 0.7f * e) * alive * (1f - burst) *
+            img.a[i] = (0.93f + 0.07f * sin(time * 2f + r0 * 50f)) * (0.3f + 0.7f * e) * alive * (1f - Geo.smooth((burst - 0.5f) / 0.5f)) *
                 (0.12f + 0.88f * edge) * (1f + (sin(PI.toFloat() * drift) - 1f) * loose) *
                 (0.6f + 0.4f * Geo.smooth(lumA[i] / 0.15f)) * 1.15f
         }

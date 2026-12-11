@@ -119,6 +119,9 @@ internal class ReflectionHead(ctx: Context, eye: Vector3, curve: (Float, Float) 
         else { fadeT = 0f; pulse = 0.965f }
     }
 
+    /** 0..1：整体亮度/不透明度（进入第一章时和车厢一起变暗） */
+    var fade = 1f
+
     /** 进入第一章时隐藏（整体淡出的透明排序会让它透过投影画面） */
     fun hide() {
         for ((e, _) in layers) e.components[com.pico.spatial.core.ecs.ModelComponent::class.java]?.isVisible = false
@@ -130,11 +133,9 @@ internal class ReflectionHead(ctx: Context, eye: Vector3, curve: (Float, Float) 
         vy += (k * (targetYaw.coerceIn(-90f, 90f) - y) - c * vy) * dt; y += vy * dt
         vp += (k * (targetPitch.coerceIn(-42f, 30f) - p) - c * vp) * dt; p += vp * dt
         show(index(y, p))
-        if (fadeT < 1f) {
-            fadeT = (fadeT + dt / 0.18f).coerceAtMost(1f)
-            layers[front].second.setOpacity(fadeT)
-            layers[1 - front].second.setOpacity(1f - fadeT)
-        }
+        if (fadeT < 1f) fadeT = (fadeT + dt / 0.18f).coerceAtMost(1f)
+        layers[front].second.setOpacity(fadeT * fade)
+        layers[1 - front].second.setOpacity((1f - fadeT) * fade)
         pulse += (1f - pulse) * (dt * 10f).coerceAtMost(1f)
         Geo.tf(entity).setScaleVector(Vector3(pulse, pulse, pulse))
     }
