@@ -125,6 +125,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     enum class Phase { EYES, FREE, EXIT, DONE }
     var phase = Phase.EYES
         private set
+    @Volatile private var built = false
     private var time = 0f
     private var phaseT = 0f
     private var freeT = 0f
@@ -139,6 +140,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     private var autoSimDone = false
     private var tapped = false
     private var readyAt = -1f
+    /** 自动播放时投影停留多久再自动点击（调试文件 taphold 可改，用于截图） */
+    private val tapHold = SceneDirector.debugFile("taphold")?.toFloatOrNull() ?: 6f
     // 列车：轨缝颠簸、弯道侧倾、会车
     private var nextBump = 1.5f; private val bumps = ArrayList<Float>(); private var bumpY = 0f; private var bumpV = 0f
     private var lean = 0f; private var leanT = 0f; private var nextCurve = 14f
@@ -148,6 +151,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     suspend fun mount(content: SpatialViewContent, next: () -> Unit) {
         onNext = next
         build()
+        built = true
         content.addEntity(root)
         content.addEntity(overlay)
         // SpatialView 自身有原点偏移：先把根实体对齐到 Stage 世界原点（脚下地面），再按头显位置平移
@@ -177,23 +181,32 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     }
 
     // ---------------- 搭建 ----------------
-    private fun build() {
+    private suspend fun build() {
+        var tStep = android.os.SystemClock.elapsedRealtime()
+        // 每步之间让出主线程，避免启动时"没有响应"
+        suspend fun step(name: String) { val now = android.os.SystemClock.elapsedRealtime(); Log.i(TAG, "build $name ${now - tStep} ms"); kotlinx.coroutines.delay(1); tStep = android.os.SystemClock.elapsedRealtime() }
         root.addChild(ModelEntity(MeshResource.createSphere(8f), Geo.solid(Color4(0.05f, 0.06f, 0.055f, 1f))))
         panoMat = Geo.textured(Geo.bitmap(ctx, "subway/pano.jpg"), BlendingMode.OPAQUE)
         panoEntity = ModelEntity(panoMesh(), panoMat)
         root.addChild(panoEntity)
+        step("pano")
         refl = ReflectionHead(ctx, eye) { rx, ry -> curve(rx, ry, k) }
         root.addChild(refl.entity)
+        step("reflection")
         hands = HandGuide(ctx, eye,
             SceneDirector.cfg.f("subway", "lockDuration", 1.6f), SceneDirector.cfg.f("subway", "shatterDuration", 1.6f),
             SceneDirector.cfg.f("subway", "simAlign", 1.2f),
             onLocked = { lockAt = time; SoundEngine.lock(); Log.i(TAG, "hands locked at t=$time") },
             onDone = { Log.i(TAG, "hands shattered at t=$time") })
+        step("hands")
         buildBook()
+        step("book")
         holo = HoloProjection(ctx, 0f)
         Geo.pose(holo.root, add(bookSpine, mul(n, BT / 2f)))
+        step("holo")
         buildDust()
         buildOverlay()
+        step("dust+overlay")
         // 绘制顺序：全景 → 车窗反光人头 → 投影粒子（否则半透明排序会让人头浮在粒子前面）
         val g = com.pico.spatial.core.ecs.DrawOrderGroup.create()
         Geo.drawOrder(panoEntity, g, 0)
@@ -386,6 +399,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
 
     // ---------------- 每帧 ----------------
     fun tick(dt0: Float) {
+        if (!built) return
         val dt = dt0.coerceIn(0f, 0.05f)
         time += dt; phaseT += dt
         trainMotion(dt)
@@ -468,7 +482,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         if (page2Shake > 0f) page2Shake -= dt
         holo.tick(dt, time)
         if (holo.textReady && readyAt < 0f) { readyAt = time; Log.i(TAG, "chapter 1 ready at t=$time") }
-        if (SceneDirector.autoplay && readyAt >= 0f && !tapped && time - readyAt > 6f) { Log.i(TAG, "autoplay tap chapter 1"); choose() }
+        if (SceneDirector.autoplay && readyAt >= 0f && !tapped && time - readyAt > tapHold) { Log.i(TAG, "autoplay tap chapter 1"); choose() }
     }
 
     /** 书本位姿：rise 0..1（升起），open 0..1（翻开），scale 放大，toHead 0..1（飞向观者） */

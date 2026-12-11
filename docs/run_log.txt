@@ -1,67 +1,30 @@
 --------- beginning of main
-12-11 19:01:50.781  3424  3424 I SceneDirector: drag cage at Vector3(x=0.0, y=0.0, z=0.0)
-12-11 19:01:50.789  3424  3424 I SceneDirector: start order=[subway, intro, garden] first=subway
-12-11 19:01:57.971  3424  3424 I SubwayScene: mounted; HMD position=Vector3(x=0.0, y=1.65, z=0.0) origin=Vector3(x=0.0, y=0.0, z=-0.25599998)
-12-11 19:01:57.976  3424  3424 I SoundEngine: tts init status=-1 ready=false
-12-11 19:01:57.976  3424  3424 I SoundEngine: started
-12-11 19:02:04.112  3424  3424 I SubwayScene: eyes open, carriage visible at t=5.8005347
-12-11 19:02:07.927  3424  3630 I SoundEngine: tts not ready, chime only: 列车前方到站，秘密花园。
-12-11 19:02:08.126  3424  3424 I SubwayScene: hands shown at t=9.816111 tracker=true
-12-11 19:02:11.983  3424  3424 I SubwayScene: hands locked at t=13.5048065
-12-11 19:02:15.481  3424  3424 I SubwayScene: hands shattered at t=16.916574
-12-11 19:02:21.061  3424  3424 I SubwayScene: book rising at t=22.515928
-12-11 19:02:25.443  3424  3424 I SubwayScene: book open at t=26.899559
-12-11 19:02:26.648  3424  3424 I SubwayScene: chapter 1 projection rising at t=28.101828
-12-11 19:02:29.203  3424  3424 I SubwayScene: chapter 1 ready at t=30.5261
-12-11 19:02:29.661  3424  3424 I HoloProjection: state=RISING t=2.8445344 particles ms=33.631084
-12-11 19:02:32.202  3424  3424 I HoloProjection: state=ON t=5.3766937 particles ms=27.16275
-12-11 19:02:35.561  3424  3424 I HoloProjection: state=ON t=8.363393 particles ms=33.451794
-12-11 19:02:35.647  3424  3424 I SubwayScene: autoplay tap chapter 1
-12-11 19:02:35.647  3424  3424 I SubwayScene: chapter 1 tapped -> exit sequence
-12-11 19:02:38.355  3424  3424 I SubwayScene: exit done at t=39.18582 -> next scene
-12-11 19:02:38.388  3424  3424 I SceneDirector: subway unmounted -> intro
-12-11 19:02:38.484  3424  3424 I GardenScene: readHead pos=Vector3(x=0.0, y=1.65, z=0.0) yawDeg=0.0 found=true
-12-11 19:02:38.495  3424  3424 I GardenBlocks: start blocks=[bird, creekbrush] spin=0.0 perf=false at=null s=null tour=false len=11.427249
-12-11 19:02:39.053  3424  3424 I SceneDirector: scene=garden
-12-11 19:02:39.502  3424  3424 I GardenBlocks: LOAD bird (302123 splats) in 952 ms; live=[bird] splats=302123 perfMode=false
-12-11 19:02:40.211  3424  3424 I ParticleIntro: intro started: 289758 points, vertexDynamic=true
-12-11 19:02:44.796  3424  3424 I GardenBlocks: meshes loaded in 6243 ms
-12-11 19:02:47.705  3424  3424 I ParticleIntro: intro done at t=4.223713 probe=null
-12-11 19:02:47.734  3424  3424 I GardenBlocks: intro finished
-12-11 19:02:52.570  3424  3424 I GardenBlocks: LOAD creekbrush (1790000 splats) in 4836 ms; live=[bird, creekbrush] splats=2092123 perfMode=false
-12-11 19:02:52.571  3424  3424 I GardenBlocks: ready, all blocks resident: [bird, creekbrush] splats=2092123
-12-11 19:02:53.926  3424  3424 I GardenBlocks: controller start=PENDING support=DEVICE_NOT_SUPPORTED
-12-11 19:02:56.850  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:02:56.851  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=30 nativeMB=89
-12-11 19:02:59.468  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:02:59.469  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=19 nativeMB=89
-12-11 19:03:01.690  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:01.692  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=5 nativeMB=89
-12-11 19:03:04.086  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:04.088  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=5 nativeMB=89
-12-11 19:03:06.605  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:06.605  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
-12-11 19:03:08.866  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:08.868  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
-12-11 19:03:11.345  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:11.347  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=14 nativeMB=89
-12-11 19:03:13.469  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:13.469  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
-12-11 19:03:15.518  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:15.519  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=1 nativeMB=89
-12-11 19:03:17.540  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:17.540  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
-12-11 19:03:20.349  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:20.349  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
-12-11 19:03:22.420  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:22.421  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=3 nativeMB=89
-12-11 19:03:24.530  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:24.530  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=1 nativeMB=89
-12-11 19:03:27.252  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:27.252  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=5 nativeMB=89
-12-11 19:03:29.360  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:29.360  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=3 nativeMB=89
-12-11 19:03:31.474  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:31.476  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=2 nativeMB=89
-12-11 19:03:33.807  3424  3424 I GardenBlocks: POS headDeg=null x=4.75 y=0.90 z=0.00 boat=false boatDist=9.4
-12-11 19:03:33.808  3424  3424 I GardenBlocks: STAT s=0.0 uiFps=1 nativeMB=89
+12-11 19:30:44.218  9011  9011 I SceneDirector: drag cage at Vector3(x=0.0, y=0.0, z=0.0)
+12-11 19:30:44.225  9011  9011 I SceneDirector: start order=[subway, intro, garden] first=subway
+12-11 19:30:45.643  9011  9011 I SubwayScene: build pano 1388 ms
+12-11 19:30:47.020  9011  9011 I SubwayScene: build reflection 1323 ms
+12-11 19:30:49.226  9011  9011 I SubwayScene: build hands 2129 ms
+12-11 19:30:49.839  9011  9011 I SubwayScene: build book 570 ms
+12-11 19:30:50.847  9011  9011 I SubwayScene: build holo 1000 ms
+12-11 19:30:51.015  9011  9011 I SubwayScene: build dust+overlay 161 ms
+12-11 19:30:51.150  9011  9011 I SubwayScene: mounted; HMD position=Vector3(x=0.0, y=1.795922, z=0.0) origin=Vector3(x=0.0, y=0.0, z=-0.25599998)
+12-11 19:30:51.182  9011  9011 I SoundEngine: tts init status=-1 ready=false
+12-11 19:30:51.182  9011  9011 I SoundEngine: started
+12-11 19:30:57.326  9011  9011 I SubwayScene: eyes open, carriage visible at t=5.8146906
+12-11 19:31:01.162  9011  9124 I SoundEngine: tts not ready, chime only: 列车前方到站，秘密花园。
+12-11 19:31:01.388  9011  9011 I SubwayScene: hands shown at t=9.81661 tracker=true
+12-11 19:31:05.352  9011  9011 I SubwayScene: hands locked at t=13.522491
+12-11 19:31:08.888  9011  9011 I SubwayScene: hands shattered at t=16.939615
+12-11 19:31:14.451  9011  9011 I SubwayScene: book rising at t=22.523294
+12-11 19:31:18.844  9011  9011 I SubwayScene: book open at t=26.923237
+12-11 19:31:20.047  9011  9011 I SubwayScene: chapter 1 projection rising at t=28.122637
+12-11 19:31:22.018  9011  9011 I HoloProjection: state=RISING t=1.9840256 particles ms=1.67E-4
+12-11 19:31:22.433  9011  9011 I SubwayScene: chapter 1 ready at t=30.507187
+12-11 19:31:23.963  9011  9011 I HoloProjection: state=ON t=3.9027412 particles ms=1.25E-4
+12-11 19:31:25.767  9011  9011 I HoloProjection: state=ON t=5.699812 particles ms=1.67E-4
+12-11 19:31:27.498  9011  9011 I HoloProjection: state=ON t=7.4316907 particles ms=0.001166
+12-11 19:31:30.059  9011  9011 I HoloProjection: state=ON t=9.758992 particles ms=6.67E-4
+12-11 19:31:32.518  9011  9011 I HoloProjection: state=ON t=12.076226 particles ms=2.5E-4
+12-11 19:31:34.596  9011  9011 I HoloProjection: state=ON t=14.156909 particles ms=1.25E-4
+12-11 19:31:36.935  9011  9011 I HoloProjection: state=ON t=16.455439 particles ms=2.5E-4
+12-11 19:31:39.221  9011  9011 I HoloProjection: state=ON t=18.708208 particles ms=0.974709

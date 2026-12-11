@@ -89,6 +89,14 @@ internal class QuadParticles(
     }
 
     /** 把当前参数推到 GPU */
+    /** 后台线程：把粒子数组写进顶点缓冲（不碰引擎） */
+    fun prepare() = write()
+
+    /** 主线程：把已写好的缓冲交给引擎 */
+    fun commit() {
+        mesh.updateRawMeshVertexBuffer(0) { dst -> buf.rewind(); dst.put(buf); true }
+    }
+
     fun upload() {
         write()
         mesh.updateRawMeshVertexBuffer(0) { dst -> buf.rewind(); dst.put(buf); true }

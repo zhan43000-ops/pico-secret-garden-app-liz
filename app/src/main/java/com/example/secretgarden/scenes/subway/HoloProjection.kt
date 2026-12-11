@@ -49,12 +49,13 @@ import kotlin.random.Random
  */
 internal class HoloProjection(ctx: Context, emitX: Float) {
     companion object {
+        private const val TW = 2048; private const val TH = 1000
         const val HW = 1.0f; const val HH = 0.5f; const val HY0 = 0.05f; const val ZP = -0.5f
         private const val GX = 128; private const val GY = 64
         const val TEXT_NAME = "ch1_text"
         /** 点第一章后粒子飘散的时长（与花园粒子开场重叠衔接） */
         const val LEAVE = 3.6f
-        val TEXT_POS = Vector3(0f, 0.16f, -0.22f)
+        val TEXT_POS = Vector3(0f, 0.30f, -0.12f)   // 在粒子画面（z = -0.5）前面
     }
 
     enum class State { OFF, RISING, ON, LEAVING }
@@ -100,6 +101,9 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
     private val glowMat: UnlitMaterial
     private var textPulse = 0f
     private var frame = 0
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var busy = false
+    @Volatile private var ready = false
 
     init {
         // 画面粒子：按网格取样插画颜色（略微模糊，等效网页 textureLod 1.8），并取一张极模糊的亮度图算伪深度
@@ -202,7 +206,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         }
 
         // 发光文字（外发光层在后）
-        val tw = 0.62f; val th = tw * 560f / 1400f
+        val tw = 0.92f; val th = tw * TH / TW
         glowMat = Geo.textured(textBitmap(glowOnly = true), BlendingMode.ADD).apply { setOpacity(0f) }
         root.addChild(ModelEntity(Geo.rect(add(TEXT_POS, Vector3(0f, 0f, -0.004f)), tw * 1.04f, th * 1.04f), glowMat))
         textMat = Geo.textured(textBitmap(glowOnly = false), BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
@@ -248,7 +252,8 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
             val k = c01(t / 1.4f); vis = 1 - k
             rise = 1f; burst = c01(t / LEAVE); beam = 1f; beamOp = 1 - k; moteOp = 1 - k
             emitGlowMat.setOpacity((1 - k) * 0.8f); lensMat.setOpacity((1 - k) * 0.8f)
-            textOp = vis
+            // 点击后文字先变亮，再随粒子慢慢化开
+            textOp = 1f - sm(c01((t - 0.5f) / (LEAVE * 0.6f)))
         } else {
             burst = 0f; beamOp = 1f
             beam = sm(c01((t - 0.4f) / 1.0f))
@@ -269,14 +274,26 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         // 文字：轻轻呼吸，点按时闪一下
         textPulse = (textPulse - dt * 2.5f).coerceAtLeast(0f)
         textMat.setOpacity(textOp)
-        glowMat.setOpacity(textOp * (0.28f + 0.1f * sin(time * 1.6f) + 0.6f * textPulse))
+        val lit = if (state == State.LEAVING) sm(c01(t / 0.4f)) else 0f
+        val b = 0.86f + 0.14f * lit
+        textMat.setBaseColor(com.pico.spatial.core.math.Color4(b, b, b * (0.97f + 0.03f * lit), 1f))
+        glowMat.setOpacity(textOp * (0.12f + 0.04f * sin(time * 1.6f) + 0.55f * lit))
         val ts = 1f + 0.04f * sin(PI.toFloat() * textPulse)
         Geo.tf(text).setScaleVector(Vector3(ts, ts, ts))
 
         frame++
         val t0 = android.os.SystemClock.elapsedRealtimeNanos()
-        if (state == State.LEAVING || frame % 2 == 0) updateImage(time, rise, burst)
-        if (frame % 2 == 1) updateMotes(time, moteOp)
+        // 粒子计算放到后台线程，主线程只提交上一轮算好的缓冲（避免卡住主线程 → "没有响应"）
+        if (!busy) {
+            if (ready) { img.commit(); motes.commit(); ready = false }
+            busy = true
+            val tm = time; val ri = rise; val bu = burst; val mo = moteOp
+            worker.execute {
+                try { updateImage(tm, ri, bu); updateMotes(tm, mo); ready = true }
+                catch (e: Throwable) { android.util.Log.e("HoloProjection", "particle update failed", e) }
+                finally { busy = false }
+            }
+        }
         val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t0) / 1e6f
         if (frame % 90 == 0) android.util.Log.i("HoloProjection", "state=$state t=$t particles ms=$ms")
         val fl = if (state == State.RISING || state == State.ON) c01((t - 1.2f) / 1.5f) else vis
@@ -329,7 +346,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
                 (0.12f + 0.88f * edge) * (1f + (sin(PI.toFloat() * drift) - 1f) * loose) *
                 (0.6f + 0.4f * Geo.smooth(lumA[i] / 0.15f)) * 1.15f
         }
-        img.upload()
+        img.prepare()
     }
 
     private fun updateMotes(time: Float, op: Float) {
@@ -344,7 +361,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
             motes.size[i] = 0.004f + 0.006f * c
             motes.a[i] = sin(PI.toFloat() * f) * op * 0.7f
         }
-        motes.upload()
+        motes.prepare()
     }
 
     private fun updateFlutter(time: Float, op: Float) {
@@ -462,31 +479,34 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         return b
     }
 
-    /** 网页同款发光文字：暖白楷体 + 柔光（glowOnly：只画外发光层） */
+    /** 章节文字：宋体、中英对照、白字（亮度由材质颜色控制）；glowOnly 时只画柔光层 */
     private fun textBitmap(glowOnly: Boolean): Bitmap {
-        val w = 1400; val h = 560
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(TW, TH, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
-        if (!glowOnly) cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
-            shader = RadialGradient(w / 2f, h / 2f, w * 0.48f, intArrayOf(0x57122616, 0x29122616, 0x00122616), floatArrayOf(0f, 0.7f, 1f), Shader.TileMode.CLAMP)
+        val song = Typeface.create("serif", Typeface.NORMAL)
+        // 很淡的暗色衬底（椭圆渐隐），让文字压在粒子上也看得清
+        if (!glowOnly) cv.drawRect(0f, 0f, TW.toFloat(), TH.toFloat(), Paint().apply {
+            shader = RadialGradient(TW / 2f, TH / 2f, TW * 0.5f, intArrayOf(0x9908120C.toInt(), 0x6608120C, 0x0008120C), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            val m = android.graphics.Matrix(); m.setScale(1f, TH / (TW * 0.8f), TW / 2f, TH / 2f); shader.setLocalMatrix(m)
         })
-        val kai = Typeface.create("serif", Typeface.NORMAL)
-        fun line(txt: String, y: Float, size: Float, bold: Boolean, color: Int) {
-            cv.drawText(txt, w / 2f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = if (bold) Typeface.create(kai, Typeface.BOLD) else kai
+        fun line(txt: String, y: Float, size: Float, bold: Boolean = false, alpha: Int = 255) {
+            cv.drawText(txt, TW / 2f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = if (bold) Typeface.create(song, Typeface.BOLD) else song
                 textSize = size; textAlign = Paint.Align.CENTER
-                this.color = if (glowOnly) 0xFFFFE6A8.toInt() else color
-                if (glowOnly) { maskFilter = android.graphics.BlurMaskFilter(22f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
-                else setShadowLayer(18f, 0f, 0f, 0xF2FFECB4.toInt())
+                color = if (glowOnly) 0xFFFFEBC0.toInt() else Color.argb(alpha, 255, 255, 255)
+                if (glowOnly) maskFilter = android.graphics.BlurMaskFilter(26f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                else setShadowLayer(8f, 0f, 2f, 0x99000000.toInt())
             })
         }
-        val ink = 0xFFFFFAEA.toInt()
-        line("第一章", 72f, 42f, false, ink)
-        line("不弃微末，常常播种", 176f, 92f, true, ink)
-        line("其实，改变世界不一定需要做什么惊天动地的大事。", 268f, 58f, false, ink)
-        line("有时，只是弯下腰，拾起一件被遗弃的东西，", 344f, 58f, false, ink)
-        line("就能让一处土地重新焕发生机。", 420f, 58f, false, ink)
-        line("—  轻触文字，走进花园深处  —", h - 34f, 40f, false, 0xF2FFE8AA.toInt())
+        line("第一章　不弃微末，常常播种", 150f, 108f, bold = true)
+        line("Chapter One · Small Things, Sown Often", 240f, 60f, alpha = 235)
+        line("改变世界，不一定需要惊天动地的大事。", 400f, 72f)
+        line("Changing the world doesn't always take something grand.", 474f, 52f, alpha = 230)
+        line("有时只是弯下腰，拾起一件被遗弃的东西，", 590f, 72f)
+        line("就能让一处土地重新焕发生机。", 680f, 72f)
+        line("Sometimes you only bend down, pick up what was left behind,", 758f, 52f, alpha = 230)
+        line("and a patch of land comes back to life.", 822f, 52f, alpha = 230)
+        line("轻触文字，走进花园　·　Tap to enter the garden", 940f, 50f, alpha = 235)
         return bmp
     }
 }
