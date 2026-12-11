@@ -8,7 +8,7 @@
    ▼
 粒子开场过渡（白色散点聚合成鸟门场景，再交给高斯泼溅）
    ▼
-秘密花园（Bird / Creek / Brush 等分块常驻 + 沿小路漫游 + 拾垃圾变花等交互）
+秘密花园（Bird + Creek/Brush 两块常驻 + 摇杆自由行走 + 叶子船 + 拾垃圾变花）
 ```
 
 ## 结构
@@ -27,7 +27,7 @@ app/src/main/java/com/example/secretgarden/
   scenes/intro/ParticleIntro.kt 粒子开场（来自花园源项目）
   scenes/garden/               花园（来自花园源项目，tools/sync_garden.sh 同步）
     GardenScene.kt               本仓库新增：天空球 + 读头显 + 启动 BlockLoader
-    BlockLoader.kt ChunkStreamer.kt Glows.kt Interact.kt WalkMap.kt
+    BlockLoader.kt ChunkStreamer.kt Glows.kt Interact.kt WalkMap.kt Boat.kt
     LegacyGardenStage.kt         源项目 HomeStage.kt 原样保留（不再作为入口）
 app/src/main/assets/
   scenes.json                  场景顺序与各段时长（秒）
@@ -53,6 +53,15 @@ docs/CHANGELOG.md  docs/captures/  docs/run_log.txt
 | 锁定后 `bookDelayAfterLock`=9 s | 绘本在正中升起（`bookRise`）、翻开（`bookOpen`） |
 | 之后 `holoFade` | 第一章投影（只用池塘插画 `ch1_a.jpg`，无小鸟）+ 光束 + 发光文字 |
 | 轻触文字/投影 | 地铁整体淡出（`transition.subwayFadeOut`）→ 粒子开场 → 花园 |
+
+## 花园操作
+
+| 操作 | 效果 |
+|---|---|
+| 左摇杆 | 向头朝的方向走，0.2 m/s；障碍物和水面会挡住（`walkmap.bin`） |
+| 右摇杆左右 | 原地转 30° |
+| A / X 或点叶子船 | 上船 / 下船（2.5 m 内可上船），船速 1.8 m/s，只能在水面上走 |
+| 点垃圾 | 垃圾变成花，按 T2 → T4 → T3 → T1 → T6 → T7 → T5 的顺序提示 |
 
 ## 构建与运行
 

@@ -52,8 +52,10 @@ fun LegacyGardenStage() {
     SpatialView(
         // 12-10: tap (controller trigger / hand pinch) on a trash collider -> Interact (trash -> flower)
         modifier = Modifier.pointerInput(Unit) {
-            detectSpatialTapGesture(ctx, TargetEntity.any { Interact.isTarget(it) }) { v ->
-                Log.i(TAG, "tap target=${v.targetEntity} kind=${v.interactionKind}"); Interact.onTap(v.targetEntity)
+            // 12-11: a tap on the leaf boat boards / leaves it (same as A / X)
+            detectSpatialTapGesture(ctx, TargetEntity.any { Interact.isTarget(it) || Boat.isTarget(it) }) { v ->
+                Log.i(TAG, "tap target=${v.targetEntity} kind=${v.interactionKind}")
+                if (Boat.isTarget(v.targetEntity)) BlockLoader.boatToggle = true else Interact.onTap(v.targetEntity)
             }
         },
         initial = { content, _ ->

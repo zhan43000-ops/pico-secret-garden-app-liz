@@ -69,6 +69,7 @@ object SceneDirector {
 
     fun onTap(e: Entity?) {
         if (current == "subway") subway?.onTap(e)
+        else if (e != null && com.example.secretgarden.scenes.garden.Boat.isTarget(e)) com.example.secretgarden.scenes.garden.BlockLoader.boatToggle = true   // 12-11 上/下叶子船
         else if (e != null && com.example.secretgarden.scenes.garden.Interact.isTarget(e)) com.example.secretgarden.scenes.garden.Interact.onTap(e)
     }
 

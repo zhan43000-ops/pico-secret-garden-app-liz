@@ -6,9 +6,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * 12-10 collision for free walking: assets/walkmap.bin (work/interact/export_walkmap.py), a 0.1 m grid over the
- * garden (Blender x,y) with the collision-ground height and flags (1 walkable, 2 water, 4 steep).
- * The walk route corridor is always walkable. Water is blocked (cross it by leaf boat).
+ * 12-10 collision for free walking: assets/walkmap.bin, a 0.1 m grid over the garden (Blender x,y) with the ground
+ * height and flags (1 walkable, 2 water, 4 steep, 8 obstacle).
+ * 12-11 (work/interact/export_walkmap_1211.py + walkmap_post_1211.py): height = the VISIBLE splat ground (the collision
+ * mesh was up to 0.5 m off), plants / rocks / big leaves block, no walking into empty space.
+ * The walk route corridor is always walkable. Water is blocked (cross it by leaf boat, see Boat.kt).
  */
 object WalkMap {
     private var nx = 0; private var ny = 0; private var x0 = 0f; private var y0 = 0f; private var cell = 0.1f
@@ -36,6 +38,16 @@ object WalkMap {
         var s = 0f; var n = 0
         for (dj in -1..1) for (di in -1..1) idx(x + di * cell, y + dj * cell)?.let { k -> if (f[k].toInt() and 1 != 0 && !z[k].isNaN()) { s += z[k]; n++ } }
         return if (n > 0) s / n else null
+    }
+    /** nearest walkable cell centre within r metres: (x, y, z) or null */
+    fun nearestWalkable(x: Float, y: Float, r: Float): FloatArray? {
+        var best: FloatArray? = null; var bd = r
+        val n = Math.ceil((r / cell).toDouble()).toInt()
+        for (dj in -n..n) for (di in -n..n) {
+            val px = x + di * cell; val py = y + dj * cell; val d = Math.hypot((di * cell).toDouble(), (dj * cell).toDouble()).toFloat()
+            if (d < bd && walkable(px, py)) { val h = height(px, py) ?: continue; bd = d; best = floatArrayOf(px, py, h) }
+        }
+        return best
     }
     /** move from (x,y) by (dx,dy); blocked steps slide along x or y; height step limit 0.3 m. Returns new x,y,z or null */
     fun step(x: Float, y: Float, zNow: Float, dx: Float, dy: Float): FloatArray? {

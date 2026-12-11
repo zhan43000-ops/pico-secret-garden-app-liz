@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
+import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -39,10 +40,17 @@ import kotlin.math.sin
  *   stick   "lx,ly,rx" debug thumbstick values (emulator), applied until the file is removed
  * 12-10 free walking (after the tour, or with "free"): left stick = move (forward follows the view heading,
  * x strafes), right stick x = snap turn 30 deg. Height follows the nearest point of the walk route.
+ * 12-11 free walking is the default (the old automatic tour only with the debug file "tour"): walk WALK_SPEED,
+ * height = walk map (visible ground, smoothed), A / X or a tap on the leaf boat = board / leave (Boat.kt,
+ * BOAT_SPEED over water). Debug file "boat" = "on" / "off" does the same as the button.
  */
 object BlockLoader {
     private const val TAG = "GardenBlocks"
     private const val EYE = 0.9f
+    /** 12-11 user: walk slowly, the leaf boat faster */
+    const val WALK_SPEED = 0.2f   // 12-11 user: 3x slower than 0.6
+    /** set by a tap on the boat (HomeStage) or the A / X button; handled in the walk loop */
+    @Volatile var boatToggle = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val loaded = LinkedHashMap<String, Entity>()
     private val offsets = HashMap<Entity, Vector3>()
@@ -83,7 +91,7 @@ object BlockLoader {
         val at = dbg("at")?.split(",")?.map { it.trim().toFloat() }
         val sFix = dbg("s")?.toFloat()
         val free = java.io.File(ext, "free").exists()
-        val touring = at == null && sFix == null && !free && !java.io.File(ext, "notour").exists()
+        val touring = at == null && sFix == null && !free && java.io.File(ext, "tour").exists() && !java.io.File(ext, "notour").exists()
         val speed = dbg("speed")?.toFloat() ?: 1.0f
         Log.i(TAG, "start blocks=${use.map { it.name }} spin=$spinDeg perf=$perf at=$at s=$sFix tour=$touring len=$total")
 
@@ -134,6 +142,7 @@ object BlockLoader {
                     val t1 = SystemClock.elapsedRealtime()
                     val m = Entity.loadSuspend("asset://garden/scene_visible.usdz"); root.addChild(m)
                     Log.i(TAG, "meshes loaded in ${SystemClock.elapsedRealtime() - t1} ms")
+                    runCatching { Boat.attach(m, root) }.onFailure { Log.e(TAG, "boat attach failed", it) }
                 } catch (t: Throwable) { Log.e(TAG, "FAILED meshes", t) } finally { meshesReady = true }
             }
             val bird = use.firstOrNull { it.name == "bird" }
@@ -150,18 +159,31 @@ object BlockLoader {
                 e.components[GaussianSplattingComponent::class.java]?.let { gc -> gc.enablePerformanceMode = perf; e.components[GaussianSplattingComponent::class.java] = gc }
                 offsets[e] = off; place(e, root); content.addEntity(e) }
             // controller thumbsticks
-            var lx = 0f; var ly = 0f; var rx = 0f
+            var lx = 0f; var ly = 0f; var rx = 0f; var btnLatch = false
             val ctl = ControllerTrackingProvider()
             runCatching {
                 Log.i(TAG, "controller start=${ctl.start()} support=${ctl.supportState}")
-                ctl.addControllerActionListener { d -> d.left.thumbstickValue.let { lx = it.x; ly = it.y }; rx = d.right.thumbstickValue.x }
+                ctl.addControllerActionListener { d -> d.left.thumbstickValue.let { lx = it.x; ly = it.y }; rx = d.right.thumbstickValue.x
+                    val b = d.right.aButtonPressed || d.left.xButtonPressed
+                    if (b && !btnLatch) boatToggle = true
+                    btnLatch = b }
             }.onFailure { Log.e(TAG, "controller provider failed", it) }
+            // 12-11: live head yaw (same convention as HomeStage.readHead) for head-relative walking
+            val hmd = runCatching { HMDTrackingProvider().also { it.start() } }.onFailure { Log.e(TAG, "hmd provider failed", it) }.getOrNull()
+            fun headYawNow(): Float? = runCatching {
+                val q = hmd?.latestData?.hmdPose?.rotation ?: return@runCatching null
+                if (q.w == 1f && q.x == 0f && q.y == 0f && q.z == 0f) return@runCatching null
+                val fx = -2f * (q.x * q.z + q.w * q.y); val fz = -(1f - 2f * (q.x * q.x + q.y * q.y))
+                atan2(-fx, -fz)
+            }.getOrNull()
             // free-walk state (Blender x,y and heading tangent)
             var pos: FloatArray = if (at != null) floatArrayOf(at[0], at[1], 0f) else tourAt(s).first
             var tan: FloatArray = if (at != null) floatArrayOf(at[2], at[3]) else tourAt(s).second
             WalkMap.load(ctx); var lastBlockLog = 0L
             var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
+            if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
+            var zEye = pos[2]; var lastBoatDbg = 0L
             delay(if (intro) 800 else 3000)
             var last = SystemClock.elapsedRealtime(); var lastLog = last; var lastFrames = frames
             while (true) {
@@ -176,6 +198,12 @@ object BlockLoader {
                         dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray() }
                     val sx = dbgStick?.get(0) ?: lx; val sy = dbgStick?.get(1) ?: ly; val tr = dbgStick?.get(2) ?: rx
                     var moved = false
+                    if (now - lastBoatDbg > 500) { lastBoatDbg = now
+                        java.io.File(ext, "boat").takeIf { it.exists() }?.let { f -> val v = f.readText().trim(); f.delete()
+                            if ((v == "on") != Boat.riding) boatToggle = true } }
+                    if (boatToggle) { boatToggle = false
+                        val r = if (Boat.riding) Boat.leave() else Boat.board(pos[0], pos[1])
+                        if (r != null) { pos = floatArrayOf(r[0], r[1], r[2]); zEye = r[2]; if (r.size >= 5) tan = floatArrayOf(r[3], r[4]); moved = true } }
                     if (abs(tr) > 0.7f && !turnLatch) {        // snap turn 30 deg (right = clockwise seen from above)
                         turnLatch = true
                         val a = Math.toRadians(if (tr > 0) -30.0 else 30.0); val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
@@ -184,19 +212,31 @@ object BlockLoader {
                     } else if (abs(tr) < 0.3f) turnLatch = false
                     val mag = hypot(sx, sy)
                     if (mag > 0.15f) {
-                        val l = hypot(tan[0], tan[1]).coerceAtLeast(1e-4f); val fx = tan[0] / l; val fy = tan[1] / l
-                        val v = 1.2f * dt * minOf(1f, mag)
+                        // 12-11 user: forward = where the head looks now (not the route heading set at the last snap turn).
+                        // The root maps garden heading g to world yaw g + (headYaw - gardenYaw(tan)), so the head now looks
+                        // along garden yaw gardenYaw(tan) + (yawNow - headYaw).
+                        val g = atan2(-tan[0], tan[1]) + (headYawNow() ?: headYaw) - headYaw
+                        val fx = -sin(g); val fy = cos(g)
+                        val v = (if (Boat.riding) Boat.BOAT_SPEED else WALK_SPEED) * dt * minOf(1f, mag)
                         // forward (fx,fy) * stick y + right (fy,-fx) * stick x, normalised
                         val nx = pos[0] + (fx * sy + fy * sx) / mag * v; val ny = pos[1] + (fy * sy - fx * sx) / mag * v
-                        if (WalkMap.loaded) {
+                        if (Boat.riding) {
+                            val r = Boat.move(nx - pos[0], ny - pos[1])
+                            if (r != null) { pos = floatArrayOf(r[0], r[1], r[2]); moved = true } else if (now - lastBlockLog > 1000) { lastBlockLog = now
+                                Log.i(TAG, "BOAT BLOCKED at x=${"%.2f".format(pos[0])} y=${"%.2f".format(pos[1])} (shore: press A / X to leave)") }
+                        } else if (WalkMap.loaded) {
                             val r = WalkMap.step(pos[0], pos[1], pos[2], nx - pos[0], ny - pos[1])
                             if (r != null) { pos = r; moved = true } else if (now - lastBlockLog > 1000) { lastBlockLog = now
                                 Log.i(TAG, "BLOCKED at x=${"%.2f".format(pos[0])} y=${"%.2f".format(pos[1])} ${if (WalkMap.water(nx, ny)) "(water: take the leaf boat)" else "(obstacle)"}") }
                         } else { pos = floatArrayOf(nx, ny, groundZ(nx, ny)); moved = true }
                     }
-                    if (moved) placeEye(pos, tan, true)
+                    if (Boat.riding && turnLatch && moved) Boat.turnTo(tan).let { r -> pos = floatArrayOf(r[0], r[1], r[2]) }
+                    // smooth the eye height (splat ground is a little noisy): ~0.15 s time constant
+                    val zT = pos[2]; val zNew = zEye + (zT - zEye) * minOf(1f, dt * 7f)
+                    if (abs(zNew - zEye) > 1e-4f) { zEye = zNew; moved = true }
+                    if (moved) placeEye(floatArrayOf(pos[0], pos[1], zEye), tan, true)
                 }
-                if (now - lastLog >= 2000 && !touring) Log.i(TAG, "POS x=${"%.2f".format(pos[0])} y=${"%.2f".format(pos[1])} z=${"%.2f".format(pos[2])}")
+                if (now - lastLog >= 2000 && !touring) Log.i(TAG, "POS headDeg=${headYawNow()?.let { "%.0f".format(Math.toDegrees((it - headYaw).toDouble())) }} x=${"%.2f".format(pos[0])} y=${"%.2f".format(pos[1])} z=${"%.2f".format(pos[2])} boat=${Boat.riding} boatDist=${"%.1f".format(hypot(pos[0] - Boat.x, pos[1] - Boat.y))}")
                 if (now - lastLog >= 2000) {
                     val fps = (frames - lastFrames) * 1000f / (now - lastLog); lastFrames = frames; lastLog = now
                     Log.i(TAG, "STAT s=${"%.1f".format(s)} uiFps=${"%.0f".format(fps)} nativeMB=${android.os.Debug.getNativeHeapAllocatedSize() / 1048576}")
