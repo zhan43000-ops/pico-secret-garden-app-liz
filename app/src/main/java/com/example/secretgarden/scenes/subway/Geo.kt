@@ -72,6 +72,9 @@ internal object Geo {
     fun bitmap(ctx: Context, asset: String): Bitmap =
         ctx.assets.open(asset).use { BitmapFactory.decodeStream(it) }!!
 
+    /** 会被反复换上换下的贴图：SDK 会自动释放没有材质在用的贴图，再次使用会崩溃，所以转为全局资源 */
+    fun keptTexture(bmp: Bitmap): TextureResource = TextureResource.create(bmp).also { it.toGlobal() }
+
     fun textured(bmp: Bitmap, mode: BlendingMode) = UnlitMaterial.create(mode).apply {
         setBaseColorTexture(TextureResource.create(bmp))
         setBaseColor(Color4(1f, 1f, 1f, 1f))

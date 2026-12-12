@@ -96,8 +96,8 @@ internal class HandGuide(
             handEntity.components.set(InteractableComponent())
             handEntity.components.set(CollisionComponent(listOf(ShapeResource.createBox(Vector3(w, h, 0.04f))), PhysicsMaterialResource()))
             group.addChild(handEntity)
-            texMint = TextureResource.create(skeleton(MINT))
-            texWarm = TextureResource.create(skeleton(WARM))
+            texMint = Geo.keptTexture(skeleton(MINT))
+            texWarm = Geo.keptTexture(skeleton(WARM))
             overlayMat = Geo.textured(skeleton(MINT), BlendingMode.TRANSPARENT).apply { setBaseColorTexture(texMint); setOpacity(0.85f) }
             overlay = ModelEntity(Geo.rect(Vector3(0f, 0f, 0.004f), w * 1.12f, h * 1.12f), overlayMat)
             group.addChild(overlay)

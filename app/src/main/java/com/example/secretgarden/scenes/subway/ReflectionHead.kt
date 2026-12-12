@@ -51,7 +51,7 @@ internal class ReflectionHead(ctx: Context, eye: Vector3, curve: (Float, Float) 
         for (m in 0..1) for (r in 0 until ROWS) for (c in 0 until COLS) {
             var tile = Bitmap.createBitmap(src, c * tw, r * th, tw, th)
             if (m == 1) tile = Bitmap.createBitmap(tile, 0, 0, tw, th, Matrix().apply { preScale(-1f, 1f) }, true)
-            list += TextureResource.create(glass(tile))
+            list += Geo.keptTexture(glass(tile))
         }
         tex = list.toTypedArray()
 
