@@ -101,6 +101,12 @@ object Interact {
         pick(it, "tap")
     }
 
+    /** 直接伸手抓：捏合位置（花园坐标）附近 35 cm 内有垃圾就捡起来 */
+    fun grabAt(p: Vector3) {
+        val it = items.filter { x -> !x.picked }.minByOrNull { x -> Geo.len(Geo.sub(Geo.tf(x.collider).position, p)) } ?: return
+        if (Geo.len(Geo.sub(Geo.tf(it.collider).position, p)) < 0.35f) pick(it, "grab")
+    }
+
     private fun pick(it: Item, how: String) {
         if (it.picked) return
         it.picked = true

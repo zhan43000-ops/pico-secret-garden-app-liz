@@ -4,6 +4,8 @@
     "eyeY": 1.25,
     "panoScale": 1.8,
     "handsDistance": 0.36,
+    "nearDrop": 0.07,
+    "carriageDrop": 0.45,
     "headLimitX": 0.25,
     "headLimitY": 0.2,
     "headLimitZ": 0.2,
@@ -20,18 +22,20 @@
     "exitDuration": 2.6
   },
   "intro": {
-    "assemble": 5.7,
+    "assemble": 6.8,
     "window": 0.4,
-    "splatFadeStart": 5.5,
+    "splatFadeStart": 6.6,
     "splatFade": 1.0,
     "meshDelay": 0.3,
     "meshFade": 0.8,
     "pointsFade": 0.8
   },
   "garden": {
-    "eyeHeight": 0.55,
+    "eyeHeight": 0.65,
     "waterDrop": 0.12,
-    "dragGain": 1.2
+    "dragGain": 1.2,
+    "paddleSpeed": 0.7,
+    "paddleBoatSpeed": 1.2
   },
   "drag": {
     "gain": 2.0

@@ -24,13 +24,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.cos
 import kotlin.math.sin
 
 private const val TAG = "ParticleIntro"
 
 /**
  * 粒子开场（节点严格按顺序）：
- *   1 白色散点由近到远聚合，鸟门、小径、灯笼、花丛、小船都先由粒子成形；天光微亮
+ *   0 从地铁投影画面的位置爆开，铺满前后几米的空间并缓缓环绕
+ *   1 蓄力后由近到远聚合，鸟门、小径、灯笼、花丛、小船都先由粒子成形；天光微亮
  *   2 [reveal] 交来的真实花园加载完之前，粒子停在成形状态轻轻浮动，绝不先露出模型
  *   3 高斯花园淡入、天光亮起 → 4 模型（小径等）淡入 → 5 粒子向上飘散淡出 → 结束（发光、垃圾等由 BlockLoader 之后加载）
  * 数据 assets/intro/entry_particles.bin（tools/build_garden_extras.py）：每点 float32 x10：目标 xyz、起点 xyz、rgb、延迟。
@@ -90,6 +92,7 @@ object ParticleIntro {
         e.components[ModelComponent::class.java] = ModelComponent(m, material)
         parent.addChild(e)
         mesh = m; mat = material; pointsEntity = e
+        runCatching { startMotes(parent) }.onFailure { Log.e(TAG, "motes failed", it) }
         time = 0f; clock = 0f; waited = 0f; ready = false; splat = null; meshes = null; running = true
         System.register(IntroSystem::class.java)
         Log.i(TAG, "intro started: $n points")
@@ -109,19 +112,67 @@ object ParticleIntro {
     private fun view() = buf.duplicate().also { it.rewind() }
     private fun smootherstep(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * t * (t * (t * 6 - 15) + 10) }
 
+    // 花园坐标里观者的眼睛，以及地铁投影画面所在的位置（眼前 1.2 m）：粒子从那里爆开，和投影离场接成一个动作
+    private const val EX = 4.7465f; private const val EY = 0.65f; private const val EZ = -0.9003f
+    private const val FX = -0.0993f; private const val FZ = -0.995f
+    private const val HOLD = 1.5f            // 爆开后漂浮多久才开始聚合
+
     private fun writeRange(from: Int, to: Int, t: Float, sway: Float, rise: Float) {
-        val u = t / ASSEMBLE
+        val u = (t - HOLD) / (ASSEMBLE - HOLD)
         val b = buf.duplicate().order(ByteOrder.nativeOrder())
         for (i in from until to) {
             val o = i * 10; val p = i * STRIDE
-            val k = smootherstep((u - data[o + 9]) / WINDOW)
-            val ph = i * 0.618f; val amp = 0.006f + 0.05f * (1f - k) + rise * 0.12f
-            b.putFloat(p, data[o + 3] + (data[o] - data[o + 3]) * k + amp * sin(sway * 1.1f + ph))
-            b.putFloat(p + 4, data[o + 4] + (data[o + 1] - data[o + 4]) * k + amp * sin(sway * 0.8f + ph * 1.7f) + rise * rise * (0.25f + 0.5f * (ph % 1f)))
-            b.putFloat(p + 8, data[o + 5] + (data[o + 2] - data[o + 5]) * k + amp * sin(sway * 0.9f + ph * 2.3f))
-            for (c in 0..2) b.put(p + 12 + c, ((1f + (data[o + 6 + c] - 1f) * k) * 255f).toInt().coerceIn(0, 255).toByte())
+            val ph = i * 0.618f; val fr = ph % 1f
+            val x = ((u - data[o + 9]) / WINDOW).coerceIn(0f, 1f)
+            // 先向外轻轻一张（蓄力），再收拢
+            val k = smootherstep(x) - 0.16f * sin(3.14159f * (x * 2.6f).coerceAtMost(1f))
+            val bu = (t - fr * 0.45f).coerceAtLeast(0f) / 1.9f; val e = if (bu >= 1f) 1f else 1f - (1f - bu) * (1f - bu) * (1f - bu) * (1f - bu)
+            // 起点：投影画面那一片（1 m x 0.5 m）；展开到前后纵深的大空间；绕着观者缓缓旋转，近处转得快
+            // 低差异序列铺满一个椭圆，没有条纹
+            val qr = kotlin.math.sqrt(((i * 0.7548776662) % 1.0).toFloat()) * 0.55f; val qa = ((i * 0.5698402910) % 1.0).toFloat() * 6.28318f
+            val gx = qr * cos(qa); val gy = qr * sin(qa) * 0.5f
+            val ox = EX + FX * 1.2f - FZ * gx; val oy = EY - 0.05f + gy; val oz = EZ + FZ * 1.2f + FX * gx
+            var sx = ox + (data[o + 3] - ox) * e; val sy = oy + (data[o + 4] - oy) * e; var sz = oz + (data[o + 5] - oz) * e
+            val dx = sx - EX; val dz = sz - EZ; val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+            val an = (0.16f * t + 0.5f * e) * (1.6f / (0.8f + dist * 0.35f)) * (1f - k.coerceIn(0f, 1f)) * 0.6f
+            val ca = cos(an); val sa = sin(an); sx = EX + ca * dx + sa * dz; sz = EZ - sa * dx + ca * dz
+            val free = (1f - k).coerceIn(0f, 1f); val amp = 0.006f + 0.06f * free + rise * 0.12f
+            b.putFloat(p, sx + (data[o] - sx) * k + amp * sin(sway * 1.1f + ph))
+            b.putFloat(p + 4, sy + (data[o + 1] - sy) * k + amp * sin(sway * 0.8f + ph * 1.7f) + rise * rise * (0.25f + 0.5f * fr))
+            b.putFloat(p + 8, sz + (data[o + 2] - sz) * k + amp * sin(sway * 0.9f + ph * 2.3f))
+            // 近亮远暗，散开时也看得出前后
+            val lum = 1f - free * (dist * 0.075f).coerceIn(0f, 0.72f)
+            for (c in 0..2) b.put(p + 12 + c, ((1f + (data[o + 6 + c] - 1f) * k.coerceIn(0f, 1f)) * lum * 255f).toInt().coerceIn(0, 255).toByte())
             b.put(p + 15, 255.toByte())
         }
+    }
+
+    // 近处的大光尘：有真实的近大远小，从投影处涌出、掠过身边，再随花园成形散去
+    private const val NM = 420
+    private var motes: com.example.secretgarden.scenes.subway.QuadParticles? = null
+    private lateinit var mr: FloatArray
+    private fun softDot(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+        for (y in 0 until 32) for (x in 0 until 32) { val d = kotlin.math.hypot(x - 15.5f, y - 15.5f) / 16f; val a = (1f - d).coerceIn(0f, 1f); b.setPixel(x, y, android.graphics.Color.argb((a * a * 255).toInt(), 255, 255, 255)) } }
+    private fun startMotes(parent: Entity) {
+        val r = kotlin.random.Random(5); mr = FloatArray(NM * 4) { r.nextFloat() }
+        motes = com.example.secretgarden.scenes.subway.QuadParticles(NM, softDot(), BlendingMode.ADD, Vector3(-20f, -10f, -20f), Vector3(30f, 20f, 20f), "intro_motes").also { parent.addChild(it.entity) }
+    }
+    private fun tickMotes(t: Float) {
+        val m = motes ?: return
+        val fade = (1f - (t - (SPLAT_FADE_START - 0.6f)) / 1.6f).coerceIn(0f, 1f)
+        for (i in 0 until NM) {
+            val a = mr[i * 4]; val b = mr[i * 4 + 1]; val c = mr[i * 4 + 2]; val d = mr[i * 4 + 3]
+            val bu = ((t - d * 0.5f) / 2.2f).coerceIn(0f, 1f); val e = 1f - (1f - bu) * (1f - bu) * (1f - bu)
+            val ang = (a - 0.5f) * 5.2f + (0.10f + 0.12f * c) * t; val rad = 0.55f + 4.2f * c * c
+            val tx = EX + rad * (sin(ang) * -FZ + cos(ang) * FX); val tz = EZ + rad * (sin(ang) * FX + cos(ang) * FZ)
+            val ty = EY + (b - 0.45f) * (0.7f + rad * 0.5f) + 0.05f * sin(t * 0.9f + a * 30f)
+            val ox = EX + FX * 1.2f + (a - 0.5f) * 0.9f; val oy = EY - 0.05f + (b - 0.5f) * 0.45f; val oz = EZ + FZ * 1.2f
+            m.x[i] = ox + (tx - ox) * e; m.y[i] = oy + (ty - oy) * e; m.z[i] = oz + (tz - oz) * e
+            m.size[i] = 0.010f + 0.026f * d * d
+            m.r[i] = 1f; m.g[i] = 0.96f; m.b[i] = 0.82f
+            m.a[i] = (0.25f + 0.45f * b) * (0.7f + 0.3f * sin(t * 2f + d * 40f)) * fade * (t / 0.4f).coerceIn(0f, 1f)
+        }
+        m.upload()
     }
 
     private fun compute(t: Float, sway: Float, rise: Float) {
@@ -145,13 +196,14 @@ object ParticleIntro {
         val p0 = maxOf(f0 + SPLAT_FADE, m0 + MESH_FADE)
         val out = ((time - p0) / POINTS_FADE).coerceIn(0f, 1f)
         if (fresh.get()) { m.updateRawMeshVertexBuffer(0) { dst -> dst.put(view()); true }; fresh.set(false) }
-        compute(time, clock, out)
+        compute(time, clock, out); tickMotes(time)
         onProgress?.invoke(0.22f * (time / f0).coerceIn(0f, 1f) + 0.78f * ((time - f0) / (SPLAT_FADE + 0.8f)).coerceIn(0f, 1f))   // 粒子在暗处成形，花园出现时天才亮
         setOpacity(splat, ((time - f0) / SPLAT_FADE).coerceIn(0f, 1f))
         setOpacity(meshes, ((time - m0) / MESH_FADE).coerceIn(0f, 1f))
         mat?.setOpacity(1f - out)
         if (out >= 1f) {
             pointsEntity?.let { it.components[ModelComponent::class.java]?.isVisible = false; it.removeFromParent() }
+            motes?.entity?.removeFromParent(); motes = null
             running = false; onProgress = null
             Log.i(TAG, "intro done at t=%.1f, waited %.1f s for the garden, real %.1f s".format(time, waited, clock))
         }

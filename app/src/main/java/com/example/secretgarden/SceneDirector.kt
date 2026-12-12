@@ -147,6 +147,8 @@ object SceneDirector {
     private suspend fun mountGarden() {
         current = "intro"
         BlockLoader.eye = cfg.f("garden", "eyeHeight", BlockLoader.eye)
+        BlockLoader.paddleSpeed = cfg.f("garden", "paddleSpeed", BlockLoader.paddleSpeed)
+        BlockLoader.paddleBoatSpeed = cfg.f("garden", "paddleBoatSpeed", BlockLoader.paddleBoatSpeed)
         BlockLoader.waterDrop = cfg.f("garden", "waterDrop", BlockLoader.waterDrop)
         GardenScene.mount(app, content) { current = "garden"; Log.i(TAG, "scene=garden") }
         sky?.let { runCatching { content.removeEntity(it) } }; sky = null   // 花园有自己的天空

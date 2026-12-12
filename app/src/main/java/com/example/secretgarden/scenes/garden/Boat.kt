@@ -103,6 +103,9 @@ object Boat {
         return null
     }
 
+    /** 前方不是水面也不是可上岸的地方时仍然让船滑过去，避免卡住 */
+    fun drift(dx: Float, dy: Float): FloatArray { x = (x + dx).coerceIn(3f, 32f); y = (y + dy).coerceIn(-0.5f, 20f); place(); return rider() }
+
     /** snap turn on the boat: the boat turns about its mast, the rider (on the seat) turns with it */
     fun turnTo(tan: FloatArray): FloatArray { yaw = yawFor(tan); place(); return rider() }
 }

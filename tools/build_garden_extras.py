@@ -6,7 +6,7 @@ from build_garden_merged import *
 from PIL import Image
 A = R + '/app/src/main/assets/'; rng = np.random.default_rng(7)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 220000
-eye = np.array([4.75, .6, -.9])
+eye = np.array([4.75, .65, -.9])
 # ---- 开场粒子 ----
 m = garden(); p = m['p']; al, big, area, rgb = props(m)
 v = p - eye; d = np.linalg.norm(v, axis=1); cosv = -v[:, 2] / np.maximum(d, 1e-3)
@@ -20,8 +20,9 @@ for k, s in share.items():
     q = M[k]; q = np.c_[q[:, 0], q[:, 2], -q[:, 1], q[:, 3:]]; dd = np.linalg.norm(q[:, :3] - eye, axis=1)
     ww = 1 / np.maximum(dd, 1.5) ** 1.2; j = rng.choice(len(q), min(len(q), int(nm * s)), replace=False, p=ww / ww.sum()); P.append(q[j, :3]); C.append(q[j, 3:])
 P = np.concatenate(P); C = np.clip(np.concatenate(C) * 1.35 + .06, 0, 1); n = len(P); d = np.linalg.norm(P - eye, axis=1)
-start = P + rng.normal(0, 1, (n, 3)) * np.c_[np.full(n, .9), np.full(n, .7), np.full(n, .9)] + [0, .5, 0]
-s = start - eye; l = np.linalg.norm(s, axis=1); near = l < .8; start[near] = eye + s[near] / np.maximum(l[near, None], 1e-3) * (.8 + rng.random((near.sum(), 1)))
+# 散开时的位置：沿各自方向前后拉开（0.35～2.3 倍距离），形成纵深；太近的推到 0.7 m 外
+v = P - eye; r = np.clip(d * rng.uniform(.35, 2.3, n), .7, 16); u = v / np.maximum(d, 1e-3)[:, None] * .55 + rng.normal(0, 1, (n, 3)) * [.5, .42, .5] + [0, .12, 0]; u /= np.linalg.norm(u, axis=1)[:, None]
+start = eye + u * r[:, None]; start[:, 1] = np.where(start[:, 1] < -.3, -.3 + rng.random(n) ** 2 * 2.2, start[:, 1])
 delay = np.clip((np.clip(d, 1, 16) - 1) / 15 * .5 + rng.random(n) * .1, 0, .6)     # 由近到远依次成形
 np.c_[P, start, C, delay].astype('<f4').tofile(A + 'intro/entry_particles.bin'); print('particles', n)
 # ---- 天光穹顶（经纬图，左右无缝）----

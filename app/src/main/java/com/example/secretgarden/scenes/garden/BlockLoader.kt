@@ -48,7 +48,9 @@ import kotlin.math.sin
 object BlockLoader {
     private const val TAG = "GardenBlocks"
     /** 眼睛离地高度（m）。源项目定的是 0.9；12-12 真机上用户觉得偏高，降低做出"迷你"感（scenes.json garden.eyeHeight） */
-    @Volatile var eye = 0.55f
+    @Volatile var eye = 0.65f
+    /** 划水行走的最高速度（m/s）：步行 / 坐船 */
+    var paddleSpeed = 0.7f; var paddleBoatSpeed = 1.2f
     /** 12-11 user: walk slowly, the leaf boat faster */
     const val WALK_SPEED = 0.2f   // 12-11 user: 3x slower than 0.6
     /** set by a tap on the boat (HomeStage) or the A / X button; handled in the walk loop */
@@ -201,11 +203,27 @@ object BlockLoader {
             var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
+            val hands = HandWalk(); scope.launch { hands.start() }
+            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw).also { content.addEntity(it.entity) } else null
+            var boarded = 0L
+            /** 自由移动：到边界时贴着边滑动，不会卡死；水面可以直接过去；坐船碰到岸就自动下船 */
+            fun go(dx: Float, dy: Float, now: Long) {
+                if (Boat.riding) {
+                    val l = hypot(dx, dy).coerceAtLeast(1e-4f)
+                    val r = Boat.move(dx, dy)
+                        ?: (if (now - boarded > 3000 && WalkMap.walkable(Boat.x + dx / l * 1.1f, Boat.y + dy / l * 1.1f)) Boat.leave() else null)
+                        ?: Boat.drift(dx, dy)
+                    pos = floatArrayOf(r[0], r[1], r[2])
+                } else {
+                    val nx = (pos[0] + dx).coerceIn(2.5f, 32f); val ny = (pos[1] + dy).coerceIn(-0.5f, 20f)
+                    pos = floatArrayOf(nx, ny, (WalkMap.height(nx, ny) ?: pos[2]).coerceIn(0f, 1.2f))
+                }
+            }
             var zEye = pos[2]; var lastBoatDbg = 0L; var lastTune = 0L
             delay(if (intro) 800 else 3000)
             var last = SystemClock.elapsedRealtime(); var lastLog = last; var lastFrames = frames
             while (true) {
-                delay(33)
+                delay(11)
                 val now = SystemClock.elapsedRealtime(); val dt = (now - last) / 1000f; last = now
                 if (touring && s < total) {
                     s = (s + speed * dt).coerceAtMost(total)
@@ -218,8 +236,21 @@ object BlockLoader {
                     var moved = false
                     if (dragX != 0f || dragZ != 0f) {          // 拖动场景 = 人朝反方向走；水面上也可以过去
                         val c = cos(yawSmooth ?: 0f); val sn = sin(yawSmooth ?: 0f); val dx = dragX; val dz = dragZ; dragX = 0f; dragZ = 0f
-                        val nx = (pos[0] - (c * dx - sn * dz)).coerceIn(2.5f, 32f); val ny = (pos[1] + (sn * dx + c * dz)).coerceIn(-0.5f, 20f)
-                        if (!Boat.riding) { pos = floatArrayOf(nx, ny, (WalkMap.height(nx, ny) ?: pos[2]).coerceIn(0f, 1.2f)); moved = true }
+                        go(-(c * dx - sn * dz), sn * dx + c * dz, now); moved = true
+                    }
+                    // 划水行走：朝眼睛看的方向；边走边把视线方向慢慢转到身体正前方，坐着也能转弯
+                    hmd?.latestData?.hmdPose?.position?.let { hp ->
+                        val yawNow = headYawNow() ?: headYaw
+                        val pw = hands.update(hp, yawNow, now, dt)
+                        if (pw > 0f) {
+                            var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
+                            val over = off - off.coerceIn(-0.45f, 0.45f)           // 看向 26 度以外才转
+                            if (over != 0f && !Boat.riding) { val t = over.coerceIn(-0.45f, 0.45f) * pw * dt; val g0 = atan2(-tan[0], tan[1]) + t; tan = floatArrayOf(-sin(g0), cos(g0)) }
+                            val g = atan2(-tan[0], tan[1]) + off; val v = (if (Boat.riding) paddleBoatSpeed else paddleSpeed) * pw * dt
+                            go(-sin(g) * v, cos(g) * v, now); moved = true
+                        }
+                        hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
+                        hint?.let { h -> if (!h.tick(dt, pw > 0.2f)) { content.removeEntity(h.entity); hint = null } }
                     }
                     hmd?.latestData?.hmdPose?.position?.y?.let { y ->      // 坐下 / 站起超过 12 cm 时视角高度跟回来，小幅点头弯腰保留
                         val over = (y - headY) - (y - headY).coerceIn(-0.12f, 0.12f)
@@ -232,7 +263,7 @@ object BlockLoader {
                         java.io.File(ext, "boat").takeIf { it.exists() }?.let { f -> val v = f.readText().trim(); f.delete()
                             if ((v == "on") != Boat.riding) boatToggle = true } }
                     if (boatToggle) { boatToggle = false
-                        val r = if (Boat.riding) Boat.leave() else Boat.board(pos[0], pos[1])
+                        val r = if (Boat.riding) Boat.leave() else Boat.board(pos[0], pos[1])?.also { boarded = now }
                         if (r != null) { pos = floatArrayOf(r[0], r[1], r[2]); zEye = r[2]; if (r.size >= 5) tan = floatArrayOf(r[3], r[4]); moved = true } }
                     if (abs(tr) > 0.7f && !turnLatch) {        // snap turn 30 deg (right = clockwise seen from above)
                         turnLatch = true
@@ -249,16 +280,7 @@ object BlockLoader {
                         val fx = -sin(g); val fy = cos(g)
                         val v = (if (Boat.riding) Boat.BOAT_SPEED else WALK_SPEED) * dt * minOf(1f, mag)
                         // forward (fx,fy) * stick y + right (fy,-fx) * stick x, normalised
-                        val nx = pos[0] + (fx * sy + fy * sx) / mag * v; val ny = pos[1] + (fy * sy - fx * sx) / mag * v
-                        if (Boat.riding) {
-                            val r = Boat.move(nx - pos[0], ny - pos[1])
-                            if (r != null) { pos = floatArrayOf(r[0], r[1], r[2]); moved = true } else if (now - lastBlockLog > 1000) { lastBlockLog = now
-                                Log.i(TAG, "BOAT BLOCKED at x=${"%.2f".format(pos[0])} y=${"%.2f".format(pos[1])} (shore: press A / X to leave)") }
-                        } else if (WalkMap.loaded) {
-                            val r = WalkMap.step(pos[0], pos[1], pos[2], nx - pos[0], ny - pos[1])
-                            if (r != null) { pos = r; moved = true } else if (now - lastBlockLog > 1000) { lastBlockLog = now
-                                Log.i(TAG, "BLOCKED at x=${"%.2f".format(pos[0])} y=${"%.2f".format(pos[1])} ${if (WalkMap.water(nx, ny)) "(water: take the leaf boat)" else "(obstacle)"}") }
-                        } else { pos = floatArrayOf(nx, ny, groundZ(nx, ny)); moved = true }
+                        go((fx * sy + fy * sx) / mag * v, (fy * sy - fx * sx) / mag * v, now); moved = true
                     }
                     if (Boat.riding && turnLatch && moved) Boat.turnTo(tan).let { r -> pos = floatArrayOf(r[0], r[1], r[2]) }
                     // smooth the eye height (splat ground is a little noisy): ~0.15 s time constant
