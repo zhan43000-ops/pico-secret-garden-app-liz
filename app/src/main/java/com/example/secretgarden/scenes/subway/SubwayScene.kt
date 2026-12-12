@@ -112,8 +112,9 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private var origin = Vector3(0f, 0f, 0f)
     private var sceneYaw = 0f                // 场景正面朝向 = 睁眼前用户面朝的方向
     /** 整体下移，看画面时不用抬头：nearDrop = 双手 / 绘本 / 投影，carriageDrop = 车厢画面额外下移（m） */
-    private val nearDrop = cfg.f("subway", "nearDrop", 0.07f)
-    private var carriageDrop = cfg.f("subway", "carriageDrop", 0.45f)
+    private var nearDrop = if (day) cfg.f("daySubway", "nearDrop", 0.17f) else cfg.f("subway", "nearDrop", 0.07f)
+    private var carriageDrop = if (day) cfg.f("daySubway", "carriageDrop", 0.55f) else cfg.f("subway", "carriageDrop", 0.45f)
+    private var offHeightT = 0f; private var settling = false      // 坐下 / 站起后，场景高度慢慢跟到新的眼睛高度
     private var slowFrame = false            // 卡顿帧之间头可能已经转了很多，不当作跳变
     private var lastYaw = 0f; private var lastHead: Vector3? = null
     private var anchor: Vector3? = null      // 睁眼前最后一刻的头部位置
@@ -236,6 +237,11 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             if (jumped) Log.i(TAG, "head pose jumped -> recentered, yaw=%.0f".format(Math.toDegrees(yaw.toDouble())))
         }
         lastHead = Vector3(h.x, h.y, h.z); lastYaw = yaw
+        // 头的高度偏离 8 cm 以上并保持 0.8 秒（坐下、站起，不是点头）：整个场景平滑地跟到新高度
+        val dy = h.y - anchor!!.y
+        offHeightT = if (abs(dy) > 0.08f) offHeightT + dtA else 0f
+        if (offHeightT > 0.8f && !settling) { settling = true; Log.i(TAG, "height changed %.2f m -> following".format(dy)) }
+        if (settling) { anchor = anchor!!.let { Vector3(it.x, it.y + dy * (dtA * 2.5f).coerceAtMost(1f), it.z) }; if (abs(dy) < 0.015f) settling = false }
         val a = anchor!!
         fun over(d: Float, lim: Float) = d - d.coerceIn(-lim, lim)
         // 在场景自己的左右 / 前后方向上限制活动范围
@@ -259,8 +265,10 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             headX = j.optDouble("headLimitX", headX.toDouble()).toFloat().coerceAtLeast(0f)
             headY = j.optDouble("headLimitY", headY.toDouble()).toFloat().coerceAtLeast(0f)
             headZ = j.optDouble("headLimitZ", headZ.toDouble()).toFloat().coerceAtLeast(0f)
+            nearDrop = j.optDouble("nearDrop", nearDrop.toDouble()).toFloat()
+            carriageDrop = j.optDouble("carriageDrop", carriageDrop.toDouble()).toFloat()
             poseCarriage()
-            Log.i(TAG, "tune panoScale=$panoScale head=$headX,$headY,$headZ")
+            Log.i(TAG, "tune near=$nearDrop carriage=$carriageDrop panoScale=$panoScale head=$headX,$headY,$headZ")
         }.onFailure { Log.w(TAG, "bad tune file", it) }
     }
 

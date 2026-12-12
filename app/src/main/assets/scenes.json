@@ -40,6 +40,8 @@
     "fxGain": 1.0
   },
   "daySubway": {
+    "nearDrop": 0.17,
+    "carriageDrop": 0.55,
     "handsDelay": 1.5,
     "handsDistance": 0.40,
     "bookDelay": 7.0,
