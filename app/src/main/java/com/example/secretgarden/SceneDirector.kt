@@ -3,6 +3,7 @@ package com.example.secretgarden
 import android.content.Context
 import android.util.Log
 import com.example.secretgarden.audio.SoundEngine
+import com.example.secretgarden.platform.HandPermission
 import com.example.secretgarden.scenes.garden.BlockLoader
 import com.example.secretgarden.scenes.garden.Boat
 import com.example.secretgarden.scenes.garden.GardenScene
@@ -75,6 +76,10 @@ object SceneDirector {
         addSky(); addCage()
         val first = debugFile("start") ?: cfg.order.first()
         Log.i(TAG, "start order=${cfg.order} first=$first")
+        // 等用户回答手部权限弹窗再开场（最多 2 分钟），否则开场动画会在弹窗后面播完
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        while (!HandPermission.granted(app) && !HandPermission.answered && android.os.SystemClock.elapsedRealtime() - t0 < 120000) delay(100)
+        Log.i(TAG, "hand permission granted=${HandPermission.granted(app)}")
         if (first == "subway") mountSubway() else mountGarden()
     }
 

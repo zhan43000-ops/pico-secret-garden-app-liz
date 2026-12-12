@@ -45,7 +45,7 @@ internal class HandGuide(
     companion object {
         const val NAME = "hand_guide"
         private const val HAND_H = 0.24f
-        private const val HAND_NEAR = 0.11f
+        private const val HAND_NEAR = 0.16f     // 掌心离画中手心约 15 cm 内算对齐
         private val MINT = 0xFFD8F3E2.toInt()
         private val WARM = 0xFFFFE2A6.toInt()
         // 画中手 21 个关键点（像素）：腕 / 拇指 4 / 食指 4 / 中指 4 / 无名指 4 / 小指 4（与网页同）
@@ -228,7 +228,10 @@ internal class HandGuide(
         }
     }
 
+    private var logT = 0f
     private fun trackAndGuide(dt: Float, time: Float, palmL: Vector3?, palmR: Vector3?) {
+        logT += dt
+        if (logT > 1f) { logT = 0f; android.util.Log.i("HandGuide", "palmL=$palmL target=${hands[0].palmLocal} palmR=$palmR target=${hands[1].palmLocal} prog=${hands.map { it.prog }}") }
         val sim = if (simSince >= 0f) Geo.c01((t - simSince) / simAlign) else -1f
         for ((h, palm) in hands.zip(listOf(palmL, palmR))) {
             val target = if (palm != null) 1f - Geo.smooth((Geo.len(Geo.sub(palm, h.palmLocal)) - HAND_NEAR * 0.6f) / HAND_NEAR) else 0f

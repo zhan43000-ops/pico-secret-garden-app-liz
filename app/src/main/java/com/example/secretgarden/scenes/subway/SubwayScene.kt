@@ -159,7 +159,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         base = o; applyPose()
         poseLids(0f, null)
         runCatching { hmd.start() }.onFailure { Log.e(TAG, "hmd start failed", it) }
-        handTracker = runCatching { HandTrackingProvider().also { it.start() } }.onFailure { Log.w(TAG, "hand tracking unavailable", it) }.getOrNull()
+        startHands()
         val pose = withTimeoutOrNull(3000) { runCatching { hmd.dataFlow.first { it.hmdPose.position.y > 0.3f }.hmdPose.position }.getOrNull() }
         Log.i(TAG, "mounted; HMD position=$pose origin=$o")
         if (pose != null) { base = Vector3(o.x + pose.x, o.y + pose.y - eyeY, o.z + pose.z); applyPose() }
@@ -171,6 +171,13 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         runCatching { hmd.stop() }; runCatching { handTracker?.stop() }
         runCatching { content.removeEntity(root) }
         runCatching { root.destroy(true) }
+    }
+
+    /** 有权限才启动手部追踪 */
+    private suspend fun startHands() {
+        if (handTracker != null || !com.example.secretgarden.platform.HandPermission.granted(ctx)) return
+        handTracker = runCatching { HandTrackingProvider().also { it.start() } }.onFailure { Log.w(TAG, "hand tracking unavailable", it) }.getOrNull()
+        Log.i(TAG, "hand tracking started=${handTracker != null}")
     }
 
     private fun applyPose() {
