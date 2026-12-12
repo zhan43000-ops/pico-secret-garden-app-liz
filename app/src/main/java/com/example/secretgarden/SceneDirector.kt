@@ -122,8 +122,12 @@ object SceneDirector {
 
     fun isCage(e: Entity?): Boolean = e?.getName() == CAGE_NAME
 
+    private val emulator = android.os.Build.HARDWARE.let { it == "ranchu" || it == "goldfish" }
+
     /** 拖拽笼收到的位移（m）。乘以 scenes.json 的 drag.gain 后加到当前场景。 */
     fun onDrag(dx: Float, dy: Float, dz: Float) {
+        // 真机上车厢不允许被拖动：捏手误触会把画面拖偏、露出边缘（模拟器里仍用拖拽代替走动）
+        if (current == "subway" && !emulator) return
         val g = cfg.f("drag", "gain", 2f)
         shift = Vector3(shift.x + dx * g, shift.y + dy * g, shift.z + dz * g)
         subway?.shift = shift

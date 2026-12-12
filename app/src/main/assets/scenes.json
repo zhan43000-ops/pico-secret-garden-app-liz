@@ -2,6 +2,10 @@
   "order": ["subway", "intro", "garden"],
   "subway": {
     "eyeY": 1.25,
+    "panoScale": 1.5,
+    "headLimitX": 0.25,
+    "headLimitY": 0.2,
+    "headLimitZ": 0.2,
     "introCard": 3.0,
     "fadeIn": 2.8,
     "handsDelay": 4.0,

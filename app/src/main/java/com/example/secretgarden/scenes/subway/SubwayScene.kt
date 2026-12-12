@@ -96,6 +96,17 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     private var k = 0.0012f
     private lateinit var panoMat: UnlitMaterial
     private lateinit var panoEntity: Entity
+    private lateinit var surroundMat: UnlitMaterial
+    /** 车厢画面（全景 + 四周补边 + 反光人物），以眼睛为中心整体放大 */
+    private val carriage = Entity().also { it.setName("carriage") }
+    private var panoScale = cfg.f("subway", "panoScale", 1.5f)
+    // 头部可移动范围（米）：范围内正常有视差，超出后整个场景跟着头走，看不到画面边缘
+    private var headX = cfg.f("subway", "headLimitX", 0.25f)
+    private var headY = cfg.f("subway", "headLimitY", 0.2f)
+    private var headZ = cfg.f("subway", "headLimitZ", 0.2f)
+    private var origin = Vector3(0f, 0f, 0f)
+    private var anchor: Vector3? = null      // 睁眼前最后一刻的头部位置
+    private var tuneT = 0f; private var tuneText = ""; private var headLogT = 0f
     private lateinit var refl: ReflectionHead
     private lateinit var hands: HandGuide
     private lateinit var book: Entity
@@ -156,13 +167,13 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         content.addEntity(overlay)
         // SpatialView 自身有原点偏移：先把根实体对齐到 Stage 世界原点（脚下地面），再按头显位置平移
         val o = root.convertPositionFrom(Vector3(0f, 0f, 0f), null)
-        base = o; applyPose()
+        base = o; origin = o; applyPose()
         poseLids(0f, null)
         runCatching { hmd.start() }.onFailure { Log.e(TAG, "hmd start failed", it) }
         startHands()
         val pose = withTimeoutOrNull(3000) { runCatching { hmd.dataFlow.first { it.hmdPose.position.y > 0.3f }.hmdPose.position }.getOrNull() }
         Log.i(TAG, "mounted; HMD position=$pose origin=$o")
-        if (pose != null) { base = Vector3(o.x + pose.x, o.y + pose.y - eyeY, o.z + pose.z); applyPose() }
+        if (pose != null) { anchor = Vector3(pose.x, pose.y, pose.z); followHead(pose); applyPose() }
         SoundEngine.trainTarget = 1f; SoundEngine.natureTarget = 0f
         SoundEngine.start(ctx)
     }
@@ -180,6 +191,38 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         Log.i(TAG, "hand tracking started=${handTracker != null}")
     }
 
+    /** 以眼睛为不动点缩放：正前方看到的构图不变，画面更大更远，头移动时更不容易露边 */
+    private fun poseCarriage() = Geo.pose(carriage, mul(eye, 1f - panoScale), s = panoScale)
+
+    private fun followHead(h: Vector3) {
+        if (anchor == null && h.y < 0.3f) return
+        // 闭眼时一直以当前头部位置为准（刚戴上、坐下还在调整），睁眼后固定
+        if (anchor == null || (phase == Phase.EYES && phaseT < eyesClosed)) anchor = Vector3(h.x, h.y, h.z)
+        val a = anchor!!
+        fun over(d: Float, lim: Float) = d - d.coerceIn(-lim, lim)
+        base = Vector3(
+            origin.x + a.x + over(h.x - a.x, headX),
+            origin.y + a.y - eyeY + over(h.y - a.y, headY),
+            origin.z + a.z + over(h.z - a.z, headZ))
+    }
+
+    /** 真机实时调参：files/tune 写入 JSON，如 {"panoScale":1.6,"headLimitX":0.3}，半秒内生效 */
+    private fun pollTune(dt: Float) {
+        tuneT += dt; if (tuneT < 0.5f) return; tuneT = 0f
+        val t = SceneDirector.debugFile("tune") ?: return
+        if (t == tuneText) return
+        tuneText = t
+        runCatching {
+            val j = org.json.JSONObject(t)
+            panoScale = j.optDouble("panoScale", panoScale.toDouble()).toFloat().coerceIn(0.8f, 2.3f)
+            headX = j.optDouble("headLimitX", headX.toDouble()).toFloat().coerceAtLeast(0f)
+            headY = j.optDouble("headLimitY", headY.toDouble()).toFloat().coerceAtLeast(0f)
+            headZ = j.optDouble("headLimitZ", headZ.toDouble()).toFloat().coerceAtLeast(0f)
+            poseCarriage()
+            Log.i(TAG, "tune panoScale=$panoScale head=$headX,$headY,$headZ")
+        }.onFailure { Log.w(TAG, "bad tune file", it) }
+    }
+
     private fun applyPose() {
         val sway = Vector3(0.003f * sin(time * 0.61f) + lean * 0.003f, bumpY * 0.8f, 0f)
         val p = add(base, shift, sway)
@@ -193,12 +236,16 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         // 每步之间让出主线程，避免启动时"没有响应"
         suspend fun step(name: String) { val now = android.os.SystemClock.elapsedRealtime(); Log.i(TAG, "build $name ${now - tStep} ms"); kotlinx.coroutines.delay(1); tStep = android.os.SystemClock.elapsedRealtime() }
         root.addChild(ModelEntity(MeshResource.createSphere(8f), Geo.solid(Color4(0.05f, 0.06f, 0.055f, 1f))))
-        panoMat = Geo.textured(Geo.bitmap(ctx, "subway/pano.jpg"), BlendingMode.OPAQUE)
+        panoMat = Geo.textured(Geo.bitmap(ctx, "subway/pano_full.jpg"), BlendingMode.OPAQUE)
         panoEntity = ModelEntity(panoMesh(), panoMat)
-        root.addChild(panoEntity)
+        carriage.addChild(panoEntity)
+        surroundMat = Geo.textured(Geo.bitmap(ctx, "subway/pano_surround.jpg"), BlendingMode.OPAQUE)
+        val surround = ModelEntity(surroundMesh(), surroundMat)
+        carriage.addChild(surround)
+        root.addChild(carriage); poseCarriage()
         step("pano")
         refl = ReflectionHead(ctx, eye) { rx, ry -> curve(rx, ry, k) }
-        root.addChild(refl.entity)
+        carriage.addChild(refl.entity)
         step("reflection")
         hands = HandGuide(ctx, eye,
             SceneDirector.cfg.f("subway", "lockDuration", 1.6f), SceneDirector.cfg.f("subway", "shatterDuration", 1.6f),
@@ -216,6 +263,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         step("dust+overlay")
         // 绘制顺序：全景 → 车窗反光人头 → 投影粒子（否则半透明排序会让人头浮在粒子前面）
         val g = com.pico.spatial.core.ecs.DrawOrderGroup.create()
+        Geo.drawOrder(surround, g, 0)
         Geo.drawOrder(panoEntity, g, 0)
         Geo.drawOrder(refl.entity, g, 1)
         Geo.drawOrder(holo.root, g, 2)
@@ -358,6 +406,19 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         return Geo.grid(pos, uv, nx, ny, "pano")
     }
 
+    /** 包住全身的补边球面（半径 3.2 m，在全景外面），贴图是经纬图 */
+    private fun surroundMesh(): MeshResource {
+        val nx = 72; val ny = 36; val r = 3.2f
+        val pos = ArrayList<Vector3>(); val uv = ArrayList<Vector2>()
+        for (j in 0..ny) for (i in 0..nx) {
+            val fu = i / nx.toFloat(); val fv = j / ny.toFloat()
+            val yaw = (fu * 2f - 1f) * PI.toFloat(); val pit = (0.5f - fv) * PI.toFloat()
+            pos += add(eye, Vector3(r * cos(pit) * sin(yaw), r * sin(pit), -r * cos(pit) * cos(yaw)))
+            uv += Vector2(fu, 1f - fv)
+        }
+        return Geo.grid(pos, uv, nx, ny, "surround")
+    }
+
     private fun curve(rx: Float, ry: Float, k: Float): Vector3 {
         val s = (rx - CX) * k
         val hgt = -(ry - CY) * k
@@ -410,6 +471,12 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         val dt = dt0.coerceIn(0f, 0.05f)
         time += dt; phaseT += dt
         trainMotion(dt)
+        pollTune(dt)
+        runCatching { hmd.latestData?.hmdPose?.position }.getOrNull()?.let { h ->
+            followHead(h)
+            headLogT += dt
+            if (headLogT > 2f) { headLogT = 0f; anchor?.let { a -> Log.i(TAG, "head offset x=%.2f y=%.2f z=%.2f".format(h.x - a.x, h.y - a.y, h.z - a.z)) } }
+        }
         applyPose()
 
         // 反光人物跟随头显
@@ -437,7 +504,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         }
         // 投影亮起时车厢稍暗、轰鸣减半、风声和鸟鸣出现
         val e = (1f - 0.32f * holo.dim) * (1f - dark)
-        panoMat.setBaseColor(Color4(e, e, e, 1f))
+        panoMat.setBaseColor(Color4(e, e, e, 1f)); surroundMat.setBaseColor(Color4(e, e, e, 1f))
         if (phase != Phase.EXIT && phase != Phase.DONE) {
             SoundEngine.trainTarget = 1f - 0.5f * holo.dim
             SoundEngine.natureTarget = holo.dim
