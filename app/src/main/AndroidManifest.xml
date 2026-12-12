@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
+    <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
 
     <application
         android:name=".platform.SpatialApplication"

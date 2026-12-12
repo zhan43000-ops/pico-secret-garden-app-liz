@@ -50,6 +50,9 @@
     "skySpeed": 0.4,
     "popupAgain": 60.0
   },
+  "reality": {
+    "backAsk": 45.0
+  },
   "drag": {
     "gain": 2.0
   }

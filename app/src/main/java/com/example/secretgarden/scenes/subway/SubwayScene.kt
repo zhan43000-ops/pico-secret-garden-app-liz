@@ -373,7 +373,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private fun tickDay(dt: Float) {
         skyRing?.let { Geo.tf(it).setQuaternion(Quat(Vector3(0f, 1f, 0f), Math.toRadians(((time * skySpeed) % 360f).toDouble()).toFloat())) }
         treeRing?.let { Geo.tf(it).setQuaternion(Quat(Vector3(0f, 1f, 0f), Math.toRadians(((time * treeSpeed) % 360f).toDouble()).toFloat())) }
-        light?.tick(time * treeSpeed * 22.7f, (0.88f + 0.08f * sin(time * 1.7f) + 0.04f * sin(time * 5.3f)) * (1f - 0.45f * holo.dim))
+        light?.tick(time * treeSpeed * 9f, (0.94f + 0.06f * sin(time * 0.8f)) * (1f - 0.45f * holo.dim))
         bouquet?.let { b -> if (b.formed) b.tick(dt, time, handFrame(), eye) }
     }
 
@@ -581,9 +581,9 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private fun choose() {
         if (tapped || !holo.textReady) return
         if (day) {
-            // 第二章的场景还没有内容：文字闪一下、给出提示，由导演决定下一步（见 SceneDirector.onChapter2）
+            // 文字闪一下，由导演闭眼、切到真实房间（见 SceneDirector.onChapter2）
             if (hintT > 0f) return
-            Log.i(TAG, "chapter 2 tapped"); holo.pulse(); SoundEngine.lock(); onNext(); return
+            Log.i(TAG, "chapter 2 tapped"); tapped = true; holo.pulse(); SoundEngine.lock(); onNext(); return
         }
         tapped = true
         Log.i(TAG, "chapter 1 tapped -> exit sequence")
@@ -691,7 +691,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         if (page2Shake > 0f) page2Shake -= dt
         holo.tick(dt, time)
         if (holo.textReady && readyAt < 0f) { readyAt = time; Log.i(TAG, "chapter ${if (day) 2 else 1} ready at t=$time") }
-        if (!day && SceneDirector.autoplay && readyAt >= 0f && !tapped && time - readyAt > tapHold) { Log.i(TAG, "autoplay tap chapter 1"); choose() }
+        if (SceneDirector.autoplay && readyAt >= 0f && !tapped && time - readyAt > tapHold) { Log.i(TAG, "autoplay tap chapter ${if (day) 2 else 1}"); choose() }
     }
 
     /** 书本位姿：rise 0..1（升起），open 0..1（翻开），scale 放大，toHead 0..1（飞向观者） */

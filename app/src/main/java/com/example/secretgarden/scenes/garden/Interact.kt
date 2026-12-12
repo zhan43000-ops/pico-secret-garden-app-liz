@@ -35,6 +35,8 @@ object Interact {
                        var flower: Entity?, var picked: Boolean = false, var done: Boolean = false)
     /** 全部垃圾捡完、最后一朵花长好后回调一次 */
     var onAllPicked: (() -> Unit)? = null
+    /** 从第二章的漩涡回来：垃圾已经捡过，花直接开着 */
+    var revisit = false
     private var job: kotlinx.coroutines.Job? = null
 
     /** 离开花园：停掉调试轮询，清空状态（实体随花园根实体一起销毁） */
@@ -83,7 +85,7 @@ object Interact {
                 root.addChild(col)
 
                 val isSplat = o.getString("trash_kind") == "spz"
-                val trash = runCatching { if (isSplat) PaintedMesh.load(ctx, "garden/" + o.getString("trash").replace(".spz", ".bin")) else Entity.loadSuspend("asset://garden/" + o.getString("trash")) }.onFailure { Log.e(TAG, "trash $id failed", it) }.getOrNull()
+                val trash = if (revisit) null else runCatching { if (isSplat) PaintedMesh.load(ctx, "garden/" + o.getString("trash").replace(".spz", ".bin")) else Entity.loadSuspend("asset://garden/" + o.getString("trash")) }.onFailure { Log.e(TAG, "trash $id failed", it) }.getOrNull()
                 trash?.let { e ->
                     val p = v(o.getJSONArray("trash_pivot"))
                     Geo.pose(e, p); root.addChild(e)
@@ -94,6 +96,7 @@ object Interact {
                     e.enabled = false; root.addChild(e)
                 }
                 val it = Item(id, o.getInt("order"), col, trash, beacon(root, v(o.getJSONArray("trash_pivot"))), flower)
+                if (revisit) { it.picked = true; it.done = true; it.beacon.enabled = false; col.components.remove(InteractableComponent::class.java); flower?.let { e -> Geo.tf(e).setScaleVector(Vector3(1f, 1f, 1f)); e.enabled = true } }
                 items.add(it); byCollider[col] = it
             }
             Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")

@@ -8,6 +8,7 @@ import com.example.secretgarden.scenes.garden.BlockLoader
 import com.example.secretgarden.scenes.garden.Boat
 import com.example.secretgarden.scenes.garden.GardenScene
 import com.example.secretgarden.scenes.garden.Interact
+import com.example.secretgarden.scenes.reality.RealityScene
 import com.example.secretgarden.scenes.intro.ParticleIntro
 import com.example.secretgarden.scenes.subway.SubwayScene
 import com.pico.spatial.core.container.SpatialViewContent
@@ -39,13 +40,15 @@ import kotlinx.coroutines.launch
  *
  * 花园里的垃圾全部捡完 → 弹窗 [ReturnPopup] → 闭眼 → 白天的地铁（SubwayScene day）→ 绘本再次落下，开启第二章。
  *
+ * 轻触第二章文字 → 睁开眼是真实的房间（RealityScene，现实增强）→ 找到漩涡 → 再次进入花园（垃圾已捡完、花开着）→ 弹窗可回到房间。
+ *
  * Stage 用 Mixed（见 AndroidManifest）：不会因为离开安全区而隐藏 3D 内容；
  * 外面包一层半径 [SKY_R] m、只画内表面（剔除 FRONT）的暗色天空球，看不到透视画面，效果接近全沉浸。
  * 拖拽笼：世界原点周围 6 块 10 m × 10 m × 1 cm 的隐形碰撞板拼成正方体，接收拖拽手势，
  *       把位移加到当前场景（地铁根实体 / 花园分块），用"山就我"的方式在模拟器里漫游。
  *
  * 调试（getExternalFilesDir 下的文件）：
- *   start     内容为 "garden" 时跳过地铁直接进花园；"day" 时直接进白天地铁
+ *   start     内容为 "garden" 时跳过地铁直接进花园；"day" 时直接进白天地铁；"real" 时直接进第二章
  *   autoplay  存在时自动模拟双手对齐、自动轻触第一章、自动点弹窗的"回到地铁"（模拟器截图用）
  */
 object SceneDirector {
@@ -82,9 +85,9 @@ object SceneDirector {
         Log.i(TAG, "start order=${cfg.order} first=$first")
         // 等用户回答手部权限弹窗再开场（最多 2 分钟），否则开场动画会在弹窗后面播完
         val t0 = android.os.SystemClock.elapsedRealtime()
-        while (!HandPermission.granted(app) && !HandPermission.answered && android.os.SystemClock.elapsedRealtime() - t0 < 120000) delay(100)
+        while ((!HandPermission.granted(app) || !autoplay) && !HandPermission.answered && android.os.SystemClock.elapsedRealtime() - t0 < 120000) delay(100)
         Log.i(TAG, "hand permission granted=${HandPermission.granted(app)}")
-        when (first) { "subway" -> mountSubway(); "day" -> mountDaySubway(); else -> mountGarden() }
+        when (first) { "subway" -> mountSubway(); "day" -> mountDaySubway(); "real" -> mountReality(); else -> mountGarden() }
     }
 
     fun debugFile(name: String): String? =
@@ -158,7 +161,8 @@ object SceneDirector {
         GardenScene.mount(app, content) {
             current = "garden"; Log.i(TAG, "scene=garden")
             // 先让"花园重新焕发了生机"停留几秒，再弹窗
-            Interact.onAllPicked = { scope.launch { delay(4500); showPopup() } }
+            if (Interact.revisit) scope.launch { delay((cfg.f("reality", "backAsk", 45f) * 1000).toLong()); showPopup() }
+            else Interact.onAllPicked = { scope.launch { delay(4500); showPopup() } }
         }
         sky?.let { runCatching { content.removeEntity(it) } }; sky = null   // 花园有自己的天空
     }
@@ -171,7 +175,7 @@ object SceneDirector {
         Log.i(TAG, "all litter picked -> popup")
         BlockLoader.hideHint = true
         SoundEngine.chapter()
-        popup = ReturnPopup(content, palmUp = { BlockLoader.palmUp }, onReturn = { returnToSubway() }, onStay = {
+        popup = ReturnPopup(content, Interact.revisit, palmUp = { BlockLoader.palmUp }, onReturn = { returnToSubway() }, onStay = {
             popup = null
             scope.launch { delay((cfg.f("daySubway", "popupAgain", 60f) * 1000).toLong()); showPopup() }
         })
@@ -185,9 +189,11 @@ object SceneDirector {
         scope.launch {
             SoundEngine.gardenTarget = 0f; SoundEngine.muffle = 0f
             val fade = FadeSphere(content)
+            val toRoom = Interact.revisit
             fade.run(1f, 1.4f)
             popup?.close(); popup = null
             GardenScene.unmount(content)
+            if (toRoom) { Interact.revisit = false; delay(300); mountReality(); fade.run(0f, 1.6f); fade.remove(); switching = false; return@launch }
             addSky()
             Log.i(TAG, "garden unmounted -> day subway")
             delay(300)
@@ -208,13 +214,51 @@ object SceneDirector {
         Log.i(TAG, "scene=day subway")
     }
 
-    /** 轻触第二章文字。第二章的场景做好后在这里切过去（参考 requestNext），目前只提示 */
-    private fun onChapter2(s: SubwayScene) { Log.i(TAG, "chapter 2 requested (scene not made yet)"); s.showHint() }
+    private var reality: RealityScene? = null
+
+    /** 轻触第二章文字：闭眼 → 收走车厢 → 睁眼，看到的是头显拍到的真实房间 */
+    private fun onChapter2(s: SubwayScene) {
+        if (switching || current != "subway") return
+        switching = true; current = "returning"
+        scope.launch {
+            val fade = FadeSphere(content)
+            fade.run(1f, 1.3f)
+            s.unmount(content); subway = null
+            mountReality()
+            delay(250)
+            fade.run(0f, 1.8f); fade.remove()
+            switching = false
+        }
+    }
+
+    private suspend fun mountReality() {
+        sky?.let { runCatching { content.removeEntity(it) } }; sky = null          // 撤掉天空球，露出透视画面
+        shift = Vector3(0f, 0f, 0f)
+        SoundEngine.enterGarden(app, 0f); SoundEngine.enterDay(app); SoundEngine.trainTarget = 0f; SoundEngine.natureTarget = 0f
+        val r = RealityScene(app, content) { enterVortex() }
+        r.mount(); reality = r; current = "reality"
+        Log.i(TAG, "scene=reality")
+    }
+
+    /** 漩涡 → 秘密花园：闭眼后由花园自己的粒子开场接上 */
+    private fun enterVortex() {
+        if (switching || current != "reality") return
+        switching = true; current = "returning"
+        scope.launch {
+            val fade = FadeSphere(content); fade.run(1f, 1.2f)
+            reality?.unmount(); reality = null
+            addSky(); Interact.revisit = true
+            mountGarden()
+            fade.run(0f, 1f); fade.remove()
+            switching = false
+        }
+    }
 
     fun onTap(e: Entity?) {
         if (isCage(e)) return
         popup?.let { if (it.onTap(e)) return }
-        if (e?.getName() == com.example.secretgarden.scenes.garden.WalkHint.NAME) { BlockLoader.tapHint = true; return }
+        if (e?.getName() == com.example.secretgarden.scenes.garden.WalkHint.NAME) { BlockLoader.tapHint = true; reality?.tapHint = true; return }
+        if (current == "reality") { reality?.onTap(e); return }
         if (current == "subway") subway?.onTap(e)
         else if (e != null && Boat.isTarget(e)) BlockLoader.boatToggle = true   // 12-11 上/下叶子船
         else if (e != null && Interact.isTarget(e)) Interact.onTap(e)
@@ -248,6 +292,7 @@ object SceneDirector {
     internal fun tick(dt: Float) {
         popup?.tick(dt)
         subway?.tick(dt)
+        reality?.tick(dt)
     }
 }
 

@@ -48,7 +48,7 @@ internal class HeadPose {
 }
 
 /** 垃圾全部捡完后的弹窗：面向用户浮在眼前约 1 m，转身走开时会慢慢跟过来 */
-internal class ReturnPopup(private val content: SpatialViewContent, private val palmUp: () -> Float, private val onReturn: () -> Unit, private val onStay: () -> Unit) {
+internal class ReturnPopup(private val content: SpatialViewContent, private val toRoom: Boolean, private val palmUp: () -> Float, private val onReturn: () -> Unit, private val onStay: () -> Unit) {
     private companion object { const val W = 1200; const val H = 790; const val WM = 0.66f; const val DIST = 1.1f; const val STAY_S = 0.8f; const val HOLD = 1.1f }
     private val head = HeadPose()
     private val root = Entity().also { it.setName("return_popup") }
@@ -93,10 +93,10 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         c.drawRoundRect(RectF(0f, 0f, W.toFloat(), 350f), 90f, 90f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xC7122016.toInt() })
         fun line(s: String, y: Float, size: Float, alpha: Int = 255) = c.drawText(s, W / 2f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = -1; this.alpha = alpha; typeface = song; textSize = size; textAlign = Paint.Align.CENTER })
-        line("花园重新焕发了生机", 112f, 72f)
-        line("被遗落的东西都已拾起，列车正在等你回去", 204f, 52f)
-        line("The garden is alive again · Your train is waiting", 288f, 38f, 215)
-        c.save(); c.translate(RET.left, RET.top); c.scale(400f / TapIcon.N, 400f / TapIcon.N); TapIcon.draw(c, "捏一下 · 回到地铁"); c.restore()
+        line(if (toRoom) "想回到自己的房间吗" else "花园重新焕发了生机", 112f, 72f)
+        line(if (toRoom) "漩涡还开着，房间里的花也在等你" else "被遗落的东西都已拾起，列车正在等你回去", 204f, 52f)
+        line(if (toRoom) "Your own flowers are waiting in your room" else "The garden is alive again · Your train is waiting", 288f, 38f, 215)
+        c.save(); c.translate(RET.left, RET.top); c.scale(400f / TapIcon.N, 400f / TapIcon.N); TapIcon.draw(c, if (toRoom) "捏一下 · 回到房间" else "捏一下 · 回到地铁"); c.restore()
         c.save(); c.translate(STAY.left, STAY.top); c.scale(STAY_S, STAY_S); TapIcon.draw(c, "摊开手掌 · 再逛逛", TapIcon.PALM); c.restore()
     }
 
@@ -151,9 +151,11 @@ internal class FadeSphere(private val content: SpatialViewContent) {
 
     private fun place() { head.read(); Geo.pose(e, Geo.add(origin, head.pos)) }
 
+    private var from = 0f
     suspend fun run(to: Float, sec: Float) {
         val n = (sec / 0.016f).toInt()
-        for (i in 1..n) { place(); mat.setOpacity(to * Geo.smooth(i / n.toFloat())); delay(16) }
+        for (i in 1..n) { place(); mat.setOpacity(from + (to - from) * Geo.smooth(i / n.toFloat())); delay(16) }
+        from = to
     }
 
     fun remove() { head.stop(); runCatching { content.removeEntity(e) }; runCatching { e.destroy(true) } }

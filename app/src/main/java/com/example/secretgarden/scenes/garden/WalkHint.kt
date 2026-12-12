@@ -29,6 +29,7 @@ class WalkHint(head: Vector3, yaw: Float, private val lines: List<String>, priva
         /** 章节标题、两行介绍、英文；之后每两项是一条操作：手势 → 作用 */
         val WELCOME = listOf("第一章　秘密花园", "这里曾经开满了花，后来被人遗忘。", "把遗落在草木间的东西一件件拾起，花会再开。", "Pick up what was left behind, and the garden will bloom again.",
             "双手交替划动", "向前走　（只划一只手：转向那一侧）", "双手掌心外推", "向后退", "靠近后捏一下", "拾起脚边的遗落物")
+        val AGAIN = listOf("又回到了秘密花园", "你种下的花，还开着", "Welcome back · Your flowers are still in bloom")
         val DOCK = listOf("走到水边了：可以坐船，也可以游泳", "捏一下叶子船 · 上船　　继续向前划 · 跳进水里", "Pinch the leaf boat to board · Keep paddling forward to dive in")
         val SWIM = listOf("双手一下一下划水，向前游", "只划一只手 · 转向　　游向岸边 · 上岸", "Stroke to swim · One hand to turn · Swim to the shore to get out")
         val BOAT = listOf("双手划水，小船向前", "只划一只手，船头转向那一侧　·　捏一下小船上岸", "Paddle to row · One hand to turn · Pinch the boat to leave")

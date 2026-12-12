@@ -228,7 +228,7 @@ object BlockLoader {
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
             val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
-            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.WELCOME, 30f).also { content.addEntity(it.entity) } else null
+            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, if (Interact.revisit) WalkHint.AGAIN else WalkHint.WELCOME, if (Interact.revisit) 10f else 30f).also { content.addEntity(it.entity) } else null
             cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
             var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
             /** 原地转身（左为正，弧度）；坐船时船头一起转 */
