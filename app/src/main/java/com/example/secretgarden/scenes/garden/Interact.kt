@@ -40,26 +40,17 @@ object Interact {
     private var job: kotlinx.coroutines.Job? = null
 
     /** 离开花园：停掉调试轮询，清空状态（实体随花园根实体一起销毁） */
-    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; icon = null; iconItem = null }
+    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; }
 
     private val items = ArrayList<Item>()
     private var total = 0
     private val byCollider = HashMap<Entity, Item>()
 
     /** used by the tap detector: only our trash colliders are tap targets */
-    fun isTarget(e: Entity?): Boolean = e != null && (byCollider[e]?.picked == false || (e == icon?.entity && iconItem?.picked == false))
+    fun isTarget(e: Entity?): Boolean = e != null && byCollider[e]?.picked == false
 
     /** 捡起一件后回调（已捡数, 总数） */
     var onPicked: ((Int, Int) -> Unit)? = null
-    private var icon: TapIcon? = null; private var iconItem: Item? = null
-    /** 最近的一件垃圾（3 米内）上方显示"捏一下 拾起" */
-    fun tickIcon(root: Entity, dt: Float, px: Float, py: Float) {
-        val ic = icon ?: TapIcon(root, "捏一下 · 拾起", 0.26f).also { icon = it }
-        fun d(i: Item) = Geo.tf(i.collider).position.let { kotlin.math.hypot(it.x - px, it.z + py) }
-        val n = items.filter { !it.picked }.minByOrNull { d(it) }?.takeIf { d(it) < 3f }
-        if (n != null) iconItem = n
-        ic.tick(dt, n?.let { Geo.tf(it.collider).position.let { c -> Vector3(c.x, c.y + 0.42f, c.z) } }, px, -py)
-    }
 
     private fun v(a: org.json.JSONArray) = Vector3(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat())
 
@@ -122,7 +113,7 @@ object Interact {
     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
 
     fun onTap(e: Entity?) {
-        val it = (if (e != null && e == icon?.entity) iconItem else e?.let { byCollider[it] }) ?: return
+        val it = e?.let { byCollider[it] } ?: return
         pick(it, "tap")
     }
 

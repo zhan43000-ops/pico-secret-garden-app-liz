@@ -68,17 +68,4 @@ img = img * (1 - leaf[..., None] * .45) + np.array([.20, .34, .20]) * leaf[..., 
 cl = noise(6, .5, 9)[..., None]; img *= .94 + .10 * cl
 img += np.exp(-((y - 62) / 30) ** 2)[..., None] * (.5 + .5 * np.cos(x))[..., None] ** 3 * np.array([.12, .10, .03])      # 偏一侧的暖光
 img += rng.normal(0, .006, (H, W, 1)); Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(A + 'garden/sky_dome.jpg', quality=92)
-# ---- 垃圾：高斯 -> 小八面体网格 ----
-for t in ('trash01', 'trash02'):
-    b = read(A + 'garden/' + t + '.spz'); c = b['p'] * (1, -1, -1); sc = np.exp(b['sc'] / 16. - 10) * 1.25; a, _, _, col = props(b)
-    r = b['rot'] / 127.5 - 1; qw = np.sqrt(np.clip(1 - (r ** 2).sum(1), 0, 1)); qx, qy, qz = r.T; ok = a > .3
-    Rm = np.stack([1 - 2 * (qy**2 + qz**2), 2 * (qx*qy - qz*qw), 2 * (qx*qz + qy*qw), 2 * (qx*qy + qz*qw), 1 - 2 * (qx**2 + qz**2), 2 * (qy*qz - qx*qw),
-                   2 * (qx*qz - qy*qw), 2 * (qy*qz + qx*qw), 1 - 2 * (qx**2 + qy**2)], 1).reshape(-1, 3, 3)
-    ax = Rm * sc[:, None, :] * np.array([1, -1, -1])[None, :, None]                 # 列 = 各主轴，转到 Y-up
-    vs = np.stack([c + s * ax[:, :, k] for k in range(3) for s in (1, -1)], 1)[ok]; col = col[ok]
-    F = np.array([[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]]); k = len(vs)
-    buf = np.zeros((k * 6), [('p', '<f4', 3), ('c', 'u1', 4)]); buf['p'] = vs.reshape(-1, 3)
-    shade = np.array([1, .9, 1.06, .8, 1, .92])[None, :, None]; buf['c'][:, :3] = (np.clip(col[:, None] * shade, 0, 1) * 255).reshape(-1, 3); buf['c'][:, 3] = 255
-    idx = (F[None] + np.arange(k)[:, None, None] * 6).astype('<i4')
-    with open(A + f'garden/{t}.bin', 'wb') as f: f.write(struct.pack('<II', k * 6, idx.size) + buf.tobytes() + idx.tobytes())
-    print(t, k, 'blobs', vs.reshape(-1, 3).min(0).round(2), vs.reshape(-1, 3).max(0).round(2))
+# 塑料盒 trash01.bin、塑料瓶 trash02.bin 改由 tools/build_litter_models.py 建模生成
