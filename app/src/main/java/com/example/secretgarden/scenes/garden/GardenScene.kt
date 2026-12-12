@@ -24,19 +24,32 @@ object GardenScene {
 
     suspend fun mount(ctx: Context, content: SpatialViewContent, onGardenReady: () -> Unit) {
         val (head, yaw) = readHead()
+        stopped = false
         runCatching {
             val dome = SkyDome(ctx, head)
-            content.addEntity(dome.entity)
+            content.addEntity(dome.entity); domeEntity = dome.entity
             ParticleIntro.onProgress = dome::light
             if (java.io.File(ctx.getExternalFilesDir(null), "at").exists() || java.io.File(ctx.getExternalFilesDir(null), "nointro").exists()) dome.light(1f)
         }.onFailure { Log.e(TAG, "sky dome failed", it) }
-        val root = Entity(); content.addEntity(root)
+        val root = Entity(); content.addEntity(root); rootEntity = root
         BlockLoader.start(ctx, content, root, head, yaw)
         scope.launch {
             delay(500)
             while (ParticleIntro.isRunning) delay(100)
-            onGardenReady()
+            if (!stopped) onGardenReady()
         }
+    }
+
+    private var rootEntity: Entity? = null
+    private var domeEntity: Entity? = null
+    private var stopped = false
+
+    /** 卸载整座花园，释放高斯和模型（回到地铁前调用） */
+    fun unmount(content: SpatialViewContent) {
+        stopped = true
+        BlockLoader.stop(content)
+        for (e in listOfNotNull(rootEntity, domeEntity)) { runCatching { content.removeEntity(e) }; runCatching { e.destroy(true) }.onFailure { Log.w(TAG, "destroy", it) } }
+        rootEntity = null; domeEntity = null
     }
 
     /** 真实头显位置与朝向（取不到时退回 1.6 m、yaw 0）。同花园源项目 HomeStage.readHead。 */

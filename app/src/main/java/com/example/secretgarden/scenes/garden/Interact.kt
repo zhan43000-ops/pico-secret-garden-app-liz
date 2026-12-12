@@ -32,8 +32,16 @@ object Interact {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private class Item(val id: Int, val order: Int, val collider: Entity, var trash: Entity?, val beacon: Entity,
-                       var flower: Entity?, var picked: Boolean = false)
+                       var flower: Entity?, var picked: Boolean = false, var done: Boolean = false)
+    /** 全部垃圾捡完、最后一朵花长好后回调一次 */
+    var onAllPicked: (() -> Unit)? = null
+    private var job: kotlinx.coroutines.Job? = null
+
+    /** 离开花园：停掉调试轮询，清空状态（实体随花园根实体一起销毁） */
+    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null }
+
     private val items = ArrayList<Item>()
+    private var total = 0
     private val byCollider = HashMap<Entity, Item>()
 
     /** used by the tap detector: only our trash colliders are tap targets */
@@ -45,8 +53,10 @@ object Interact {
         val js = runCatching { JSONObject(ctx.assets.open("garden/interact.json").bufferedReader().readText()) }
             .getOrElse { Log.e(TAG, "no interact.json", it); return }
         val arr = js.getJSONArray("items")
-        scope.launch {
+        items.clear(); byCollider.clear()
+        job = scope.launch {
             val t0 = SystemClock.elapsedRealtime()
+            total = arr.length()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val id = o.getInt("id")
@@ -118,7 +128,7 @@ object Interact {
             }
             tr?.enabled = false
             // flower grows from its base (1.6 s, ease-out with a small overshoot)
-            val fl = it.flower ?: return@launch
+            val fl = it.flower ?: run { it.done = true; checkAll(); return@launch }
             fl.enabled = true
             val fc = fl.components[TransformComponent::class.java]
             val n = 48
@@ -130,6 +140,13 @@ object Interact {
             }
             fc?.setScaleVector(Vector3(1f, 1f, 1f))
             Log.i(TAG, "FLOWER T${it.id} grown")
+            it.done = true; checkAll()
         }
+    }
+
+    private fun checkAll() {
+        if (items.isEmpty() || items.size < total || items.any { !it.done }) return
+        Log.i(TAG, "ALL PICKED")
+        val cb = onAllPicked; onAllPicked = null; cb?.invoke()
     }
 }

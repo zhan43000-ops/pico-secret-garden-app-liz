@@ -37,14 +37,16 @@ import kotlinx.coroutines.launch
  * 流程：地铁开场 →（轻触第一章文字，地铁自己播放退场：绘本飞向观者、粒子飘散、变黑、"第 一 章"）
  *       → 粒子开场过渡（白色散点聚合成鸟门）→ 秘密花园。
  *
+ * 花园里的垃圾全部捡完 → 弹窗 [ReturnPopup] → 闭眼 → 白天的地铁（SubwayScene day）→ 绘本再次落下，开启第二章。
+ *
  * Stage 用 Mixed（见 AndroidManifest）：不会因为离开安全区而隐藏 3D 内容；
  * 外面包一层半径 [SKY_R] m、只画内表面（剔除 FRONT）的暗色天空球，看不到透视画面，效果接近全沉浸。
  * 拖拽笼：世界原点周围 6 块 10 m × 10 m × 1 cm 的隐形碰撞板拼成正方体，接收拖拽手势，
  *       把位移加到当前场景（地铁根实体 / 花园分块），用"山就我"的方式在模拟器里漫游。
  *
  * 调试（getExternalFilesDir 下的文件）：
- *   start     内容为 "garden" 时跳过地铁直接进花园
- *   autoplay  存在时自动模拟双手对齐、自动轻触第一章（模拟器截图用）
+ *   start     内容为 "garden" 时跳过地铁直接进花园；"day" 时直接进白天地铁
+ *   autoplay  存在时自动模拟双手对齐、自动轻触第一章、自动点弹窗的"回到地铁"（模拟器截图用）
  */
 object SceneDirector {
     private const val TAG = "SceneDirector"
@@ -82,7 +84,7 @@ object SceneDirector {
         val t0 = android.os.SystemClock.elapsedRealtime()
         while (!HandPermission.granted(app) && !HandPermission.answered && android.os.SystemClock.elapsedRealtime() - t0 < 120000) delay(100)
         Log.i(TAG, "hand permission granted=${HandPermission.granted(app)}")
-        if (first == "subway") mountSubway() else mountGarden()
+        when (first) { "subway" -> mountSubway(); "day" -> mountDaySubway(); else -> mountGarden() }
     }
 
     fun debugFile(name: String): String? =
@@ -148,12 +150,63 @@ object SceneDirector {
         current = "intro"
         BlockLoader.eye = cfg.f("garden", "eyeHeight", BlockLoader.eye)
         BlockLoader.waterDrop = cfg.f("garden", "waterDrop", BlockLoader.waterDrop)
-        GardenScene.mount(app, content) { current = "garden"; Log.i(TAG, "scene=garden") }
+        GardenScene.mount(app, content) {
+            current = "garden"; Log.i(TAG, "scene=garden")
+            Interact.onAllPicked = { scope.launch { delay(1200); showPopup() } }
+        }
         sky?.let { runCatching { content.removeEntity(it) } }; sky = null   // 花园有自己的天空
     }
 
+    private var popup: ReturnPopup? = null
+
+    /** 全部垃圾捡完：在用户面前弹出"回到地铁"；选"再逛逛"则收起，过 [popupAgain] 秒再问一次 */
+    private fun showPopup() {
+        if (current != "garden" || popup != null || switching) return
+        Log.i(TAG, "all litter picked -> popup")
+        SoundEngine.start(app); SoundEngine.trainTarget = 0f; SoundEngine.natureTarget = 0.4f; SoundEngine.masterTarget = 0.9f
+        SoundEngine.chapter()
+        popup = ReturnPopup(content, onReturn = { returnToSubway() }, onStay = {
+            popup = null
+            scope.launch { delay((cfg.f("daySubway", "popupAgain", 60f) * 1000).toLong()); showPopup() }
+        })
+        if (autoplay) scope.launch { delay(4000); popup?.choose(true) }
+    }
+
+    /** 花园 → 白天地铁：眼前渐黑（闭眼）→ 卸载花园 → 搭好车厢 → 由车厢的睁眼动画接上 */
+    private fun returnToSubway() {
+        if (switching || current != "garden") return
+        switching = true; current = "returning"
+        scope.launch {
+            val fade = FadeSphere(content)
+            fade.run(1f, 1.4f)
+            popup?.close(); popup = null
+            GardenScene.unmount(content)
+            addSky()
+            Log.i(TAG, "garden unmounted -> day subway")
+            delay(300)
+            mountDaySubway()
+            delay(200)
+            fade.remove()
+            switching = false
+        }
+    }
+
+    private suspend fun mountDaySubway() {
+        shift = Vector3(0f, 0f, 0f)
+        val s = SubwayScene(app, cfg, day = true)
+        subway = s
+        s.mount(content) { onChapter2(s) }
+        SoundEngine.trainTarget = 0.6f; SoundEngine.natureTarget = 0.6f; SoundEngine.masterTarget = 0.9f
+        current = "subway"
+        Log.i(TAG, "scene=day subway")
+    }
+
+    /** 轻触第二章文字。第二章的场景做好后在这里切过去（参考 requestNext），目前只提示 */
+    private fun onChapter2(s: SubwayScene) { Log.i(TAG, "chapter 2 requested (scene not made yet)"); s.showHint() }
+
     fun onTap(e: Entity?) {
         if (isCage(e)) return
+        popup?.let { if (it.onTap(e)) return }
         if (current == "subway") subway?.onTap(e)
         else if (e != null && Boat.isTarget(e)) BlockLoader.boatToggle = true   // 12-11 上/下叶子船
         else if (e != null && Interact.isTarget(e)) Interact.onTap(e)
@@ -161,7 +214,7 @@ object SceneDirector {
 
     /** 地铁退场播完（车厢已变暗，投影粒子正在飘散）→ 卸载地铁、挂载花园（花园先跑粒子开场），粒子飘完后收走。 */
     fun requestNext() {
-        if (switching || current != "subway") return
+        if (switching || current != "subway" || subway?.day == true) return
         switching = true
         scope.launch {
             val s = subway ?: return@launch
@@ -184,6 +237,7 @@ object SceneDirector {
     }
 
     internal fun tick(dt: Float) {
+        popup?.tick(dt)
         subway?.tick(dt)
     }
 }

@@ -25,6 +25,8 @@ import kotlin.math.sin
  */
 object Glows {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: kotlinx.coroutines.Job? = null
+    fun stop() { job?.cancel(); job = null }
     fun start(ctx: Context, root: Entity) {
         val arr = runCatching { JSONArray(ctx.assets.open("garden/glows.json").bufferedReader().readText()) }.getOrElse { Log.e("GardenGlow", "no glows.json", it); return }
         class G(val e: Entity, val base: Vector3, val ph: Float, val ff: Boolean, val layers: List<UnlitMaterial>, val op: FloatArray)
@@ -45,7 +47,7 @@ object Glows {
             root.addChild(holder); gs.add(G(holder, base, i * 1.7f, !big, mats, op))
         }
         Log.i("GardenGlow", "glows: ${gs.size}")
-        scope.launch {
+        job = scope.launch {
             var t = 0f
             while (true) {
                 delay(50); t += 0.05f

@@ -47,7 +47,7 @@ import kotlin.random.Random
  *  5) 两只蝴蝶
  *  6) 发光文字（可轻触）+ 外发光层
  */
-internal class HoloProjection(ctx: Context, emitX: Float) {
+internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: Int = 1) {
     companion object {
         private const val TW = 2048; private const val TH = 1000
         const val HW = 1.0f; const val HH = 0.5f; const val HY0 = 0.05f; const val ZP = -0.5f
@@ -107,7 +107,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
 
     init {
         // 画面粒子：按网格取样插画颜色（略微模糊，等效网页 textureLod 1.8），并取一张极模糊的亮度图算伪深度
-        val src = Geo.bitmap(ctx, "subway/ch1_a.jpg")
+        val src = Geo.bitmap(ctx, "subway/ch${chapter}_a.jpg")
         val small = Bitmap.createScaledBitmap(src, 320, 181, true)
         val blur = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(src, 16, 9, true), 64, 36, true)
         val crop = (1272f / 720f) / (HW / HH)          // 画面比 2:1，图片 1.77:1 → 纵向取中间 88%
@@ -232,6 +232,9 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         img.setVisible(true); motes.setVisible(true); flutter.setVisible(true)
     }
 
+    /** 文字被轻触时闪一下（不离场） */
+    fun pulse() { textPulse = 1f }
+
     /** 进入第一章：粒子向上、向观者飘散，光束收起（网页 holoState='leaving'） */
     fun leave() {
         if (state == State.LEAVING) return
@@ -344,7 +347,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
             val alive = if (e > 0.001f) 1f else 0f
             img.a[i] = (0.93f + 0.07f * sin(time * 2f + r0 * 50f)) * (0.3f + 0.7f * e) * alive * (1f - Geo.smooth((burst - 0.5f) / 0.5f)) *
                 (0.12f + 0.88f * edge) * (1f + (sin(PI.toFloat() * drift) - 1f) * loose) *
-                (0.6f + 0.4f * Geo.smooth(lumA[i] / 0.15f)) * 1.15f
+                (0.6f + 0.4f * Geo.smooth(lumA[i] / 0.15f)) * 1.15f * (if (chapter == 2) 0.8f else 1f)
         }
         img.prepare()
     }
@@ -486,7 +489,7 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
         val song = Typeface.create("serif", Typeface.NORMAL)
         // 很淡的暗色衬底（椭圆渐隐），让文字压在粒子上也看得清
         if (!glowOnly) cv.drawRect(0f, 0f, TW.toFloat(), TH.toFloat(), Paint().apply {
-            shader = RadialGradient(TW / 2f, TH / 2f, TW * 0.5f, intArrayOf(0x9908120C.toInt(), 0x6608120C, 0x0008120C), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            shader = RadialGradient(TW / 2f, TH / 2f, TW * 0.5f, if (chapter == 2) intArrayOf(0xD908120C.toInt(), 0xB808120C.toInt(), 0x0008120C) else intArrayOf(0x9908120C.toInt(), 0x6608120C, 0x0008120C), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
             val m = android.graphics.Matrix(); m.setScale(1f, TH / (TW * 0.8f), TW / 2f, TH / 2f); shader.setLocalMatrix(m)
         })
         fun line(txt: String, y: Float, size: Float, bold: Boolean = false, alpha: Int = 255) {
@@ -497,6 +500,18 @@ internal class HoloProjection(ctx: Context, emitX: Float) {
                 if (glowOnly) maskFilter = android.graphics.BlurMaskFilter(26f, android.graphics.BlurMaskFilter.Blur.NORMAL)
                 else setShadowLayer(8f, 0f, 2f, 0x99000000.toInt())
             })
+        }
+        if (chapter == 2) {
+            line("第二章　常常期待，有时收获", 150f, 108f, bold = true)
+            line("Chapter Two · Hope Often, Harvest Sometimes", 240f, 60f, alpha = 235)
+            line("原来，善意的馈赠未必需要轰轰烈烈的付出。", 400f, 72f)
+            line("Kindness never has to be a grand gesture.", 474f, 52f, alpha = 230)
+            line("有时，只是伸出手，递出一份微小的温暖，", 590f, 72f)
+            line("自己心底也会留存绵长温柔的芬芳。", 680f, 72f)
+            line("Sometimes you only reach out and offer a little warmth,", 758f, 52f, alpha = 230)
+            line("and its gentle fragrance stays with you.", 822f, 52f, alpha = 230)
+            line("轻触文字，开启第二章　·　Tap to begin", 940f, 50f, alpha = 235)
+            return bmp
         }
         line("第一章　不弃微末，常常播种", 150f, 108f, bold = true)
         line("Chapter One · Small Things, Sown Often", 240f, 60f, alpha = 235)

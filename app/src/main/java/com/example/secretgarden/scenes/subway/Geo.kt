@@ -55,6 +55,10 @@ internal object Geo {
         return MeshResource.createWithMeshModel(MeshModel(pos, idx, List(pos.size) { N }, List(pos.size) { T }, uv), null, name)
     }
 
+    /** 任意三角形网格 */
+    fun mesh(pos: List<Vector3>, uv: List<Vector2>, idx: List<Int>, name: String): MeshResource =
+        MeshResource.createWithMeshModel(MeshModel(pos, idx, List(pos.size) { N }, List(pos.size) { T }, uv), null, name)
+
     fun add(vararg v: Vector3): Vector3 {
         var x = 0f; var y = 0f; var z = 0f
         for (e in v) { x += e.x; y += e.y; z += e.z }
@@ -69,8 +73,20 @@ internal object Geo {
         setBaseColor(c); setCullingMode(MaterialCullingMode.NONE); setApplyToneMapping(false)
     }
 
+    private val preloaded = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+
+    /** 在后台线程先把图片解码好，随后 [bitmap] / [bitmapStraight] 直接取用（取一次即释放缓存） */
+    suspend fun preload(ctx: Context, straight: List<String>, plain: List<String>) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        for (a in straight) bitmapStraight(ctx, a).let { preloaded[a] = it }
+        for (a in plain) bitmap(ctx, a).let { preloaded[a] = it }
+    }
+
     fun bitmap(ctx: Context, asset: String): Bitmap =
-        ctx.assets.open(asset).use { BitmapFactory.decodeStream(it) }!!
+        preloaded.remove(asset) ?: ctx.assets.open(asset).use { BitmapFactory.decodeStream(it) }!!
+
+    /** 不预乘 alpha 的解码：SDK 按直通 alpha 混合，预乘过的半透明边缘会发灰发暗 */
+    fun bitmapStraight(ctx: Context, asset: String): Bitmap =
+        preloaded.remove(asset) ?: ctx.assets.open(asset).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false }) }!!
 
     /** 会被反复换上换下的贴图：SDK 会自动释放没有材质在用的贴图，再次使用会崩溃，所以转为全局资源 */
     fun keptTexture(bmp: Bitmap): TextureResource = TextureResource.create(bmp).also { it.toGlobal() }

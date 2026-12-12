@@ -41,6 +41,8 @@ internal class HandGuide(
     private val simAlign: Float,
     private val onLocked: () -> Unit,
     private val onDone: () -> Unit,
+    /** 白天：左手 + 捧花的右手，只需右手（花）对齐 */
+    private val day: Boolean = false,
 ) {
     companion object {
         const val NAME = "hand_guide"
@@ -55,6 +57,14 @@ internal class HandGuide(
             'r' to intArrayOf(380, 470, 150, 360, 100, 310, 55, 260, 15, 210, 160, 270, 110, 160, 80, 95, 55, 40, 205, 260, 165, 150, 140, 80, 115, 15,
                 245, 265, 215, 165, 195, 110, 180, 75, 280, 280, 265, 200, 250, 145, 240, 105),
         )
+        // 白天画面（tools/day_subway 抠图，像素为 hand_day_*.png）
+        private val KP_DAY = mapOf(
+            'l' to intArrayOf(208, 544, 352, 464, 416, 368, 464, 304, 499, 269, 328, 304, 360, 208, 392, 144, 429, 83, 272, 288, 304, 192, 336, 128, 368, 72,
+                216, 288, 240, 208, 272, 152, 293, 117, 168, 304, 184, 232, 208, 184, 224, 168),
+            'r' to intArrayOf(448, 992, 416, 784, 352, 672, 288, 616, 224, 576, 384, 608, 304, 624, 224, 624, 248, 680, 400, 704, 304, 704, 208, 696, 272, 755,
+                408, 784, 312, 776, 213, 776, 280, 813, 408, 856, 320, 848, 232, 840, 272, 861),
+        )
+        private const val DAY_PX = 0.00062f / 1.6f      // 抠图每像素对应的真实尺寸（m）
         private val BONES = intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 0, 5, 5, 6, 6, 7, 7, 8, 5, 9, 9, 10, 10, 11, 11, 12, 9, 13, 13, 14, 14, 15, 15, 16, 13, 17, 0, 17, 17, 18, 18, 19, 19, 20)
         private val TIPS = intArrayOf(4, 8, 12, 16, 20)
         private val PALM = intArrayOf(0, 5, 9, 13, 17)
@@ -68,10 +78,12 @@ internal class HandGuide(
 
     private inner class Hand(val k: Char) {
         val group = Entity().also { it.setName(NAME) }
-        val img: Bitmap = Geo.bitmap(ctx, "subway/hand_$k.png")
-        val w = HAND_H * img.width / img.height
-        val h = HAND_H
-        val center = Vector3(if (k == 'l') -0.14f else 0.14f, eye.y - 0.09f, -com.example.secretgarden.SceneDirector.cfg.f("subway", "handsDistance", 0.36f))
+        val img: Bitmap = Geo.bitmap(ctx, if (day) "subway/hand_day_$k.png" else "subway/hand_$k.png")
+        val h = if (day) img.height * DAY_PX else HAND_H
+        val w = h * img.width / img.height
+        private val kps = (if (day) KP_DAY else KP)[k]!!
+        val center = if (day) Vector3(if (k == 'l') -0.16f else 0.15f, eye.y - 0.11f + (if (k == 'l') 0f else 0.085f), -com.example.secretgarden.SceneDirector.cfg.f("daySubway", "handsDistance", 0.40f))
+            else Vector3(if (k == 'l') -0.14f else 0.14f, eye.y - 0.09f, -com.example.secretgarden.SceneDirector.cfg.f("subway", "handsDistance", 0.36f))
         val palmLocal: Vector3          // 画中手心（root 坐标）
         val handMat = Geo.textured(img, BlendingMode.TRANSPARENT)
         val handEntity: Entity
@@ -105,7 +117,7 @@ internal class HandGuide(
             group.addChild(scan)
             labelEntity = ModelEntity(Geo.rect(Vector3(0f, h / 2f + 0.045f, 0.006f), 0.16f, 0.03f), labelMat)
             group.addChild(labelEntity)
-            val kp = KP[k]!!
+            val kp = kps
             var px = 0f; var py = 0f
             for (i in PALM) { px += kp[i * 2]; py += kp[i * 2 + 1] }
             palmLocal = toRoot(local(px / PALM.size, py / PALM.size))
@@ -127,7 +139,7 @@ internal class HandGuide(
             val ox = (sw - img.width) / 2f; val oy = (sh - img.height) / 2f
             val b = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
             val cv = Canvas(b)
-            val kp = KP[k]!!
+            val kp = kps
             val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; alpha = 200; strokeWidth = 4f; style = Paint.Style.STROKE }
             val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
             val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; alpha = 70; style = Paint.Style.FILL }
@@ -198,6 +210,14 @@ internal class HandGuide(
     private var t = 0f
     private var simSince = -1f
 
+    /** 放进场景的绘制顺序组（白天车厢是半透明的，不排序会盖住手）：手 n，骨架与标签 n+1 */
+    fun order(g: com.pico.spatial.core.ecs.DrawOrderGroup, n: Int) {
+        for (h in hands) {
+            Geo.drawOrder(h.handEntity, g, n); for (s in h.shards) Geo.drawOrder(s.e, g, n)
+            for (e in listOf(h.overlay, h.scan, h.labelEntity)) Geo.drawOrder(e, g, n + 1)
+        }
+    }
+
     fun show() {
         if (state != State.HIDDEN) return
         state = State.IN; t = 0f
@@ -208,6 +228,9 @@ internal class HandGuide(
     fun simulate() {
         if ((state == State.IN || state == State.WAIT) && simSince < 0f) simSince = t
     }
+
+    /** 画中握花的位置（root 坐标），粒子花束从这里开始聚拢 */
+    val grip: Vector3 get() = hands.last().let { it.toRoot(it.local((1062f - 870f) * 1.6f, (770f - 310f) * 1.6f)) }
 
     fun owns(e: Entity?): Boolean {
         var x = e
@@ -243,7 +266,7 @@ internal class HandGuide(
             h.overlayMat.setOpacity(0.55f + 0.45f * h.near)
             h.setLabel((if (h.k == 'l') "L" else "R") + if (h.prog > 0.02f) "  对齐中 ${(h.prog * 10).toInt() * 10}%" else "  识别中 …")
         }
-        if (hands.all { it.prog >= 1f }) {
+        if (if (day) hands.last().prog >= 1f else hands.all { it.prog >= 1f }) {
             state = State.LOCK; t = 0f
             for (h in hands) { h.overlayMat.setBaseColorTexture(h.texWarm); h.scanMat.setBaseColor(Color4(1f, 0.89f, 0.65f, 1f)) }
             onLocked()

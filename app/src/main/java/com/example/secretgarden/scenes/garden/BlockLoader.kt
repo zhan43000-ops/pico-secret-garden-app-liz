@@ -60,6 +60,19 @@ object BlockLoader {
     private val loaded = LinkedHashMap<String, Entity>()
     private val offsets = HashMap<Entity, Vector3>()
     private var frames = 0
+    private var job: kotlinx.coroutines.Job? = null
+    private var frameCb: Choreographer.FrameCallback? = null
+
+    /** 离开花园：停掉行走循环和追踪，卸载高斯（其余实体由 GardenScene 随根实体销毁） */
+    fun stop(content: SpatialViewContent) {
+        job?.cancel(); job = null
+        frameCb?.let { Choreographer.getInstance().removeFrameCallback(it) }; frameCb = null
+        Interact.stop(); Glows.stop(); Boat.reset()
+        for (e in loaded.values) { runCatching { content.removeEntity(e) }; runCatching { e.destroy(true) }.onFailure { Log.w(TAG, "destroy splats", it) } }
+        loaded.clear(); offsets.clear()
+        dragX = 0f; dragZ = 0f; boatToggle = false
+        Log.i(TAG, "stopped, garden unloaded")
+    }
     /** debug: extra yaw (deg) of each splat block about its own origin (file "spin") */
     var spinDeg = 0f
 
@@ -148,9 +161,9 @@ object BlockLoader {
         }
 
         val cb = object : Choreographer.FrameCallback { override fun doFrame(n: Long) { frames++; Choreographer.getInstance().postFrameCallback(this) } }
-        Choreographer.getInstance().postFrameCallback(cb)
+        Choreographer.getInstance().postFrameCallback(cb); frameCb = cb
 
-        scope.launch {
+        job = scope.launch {
             var s = sFix ?: 0f
             if (at != null) placeEye(floatArrayOf(at[0], at[1], 0f), floatArrayOf(at[2], at[3]), true)
             else { val (p0, t0) = tourAt(s); placeEye(p0, t0, true) }
@@ -188,6 +201,7 @@ object BlockLoader {
             }.onFailure { Log.e(TAG, "controller provider failed", it) }
             // 12-11: live head yaw (same convention as HomeStage.readHead) for head-relative walking
             val hmd = runCatching { HMDTrackingProvider().also { it.start() } }.onFailure { Log.e(TAG, "hmd provider failed", it) }.getOrNull()
+            kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { runCatching { ctl.stop() }; runCatching { hmd?.stop() } }
             fun headYawNow(): Float? = runCatching {
                 val q = hmd?.latestData?.hmdPose?.rotation ?: return@runCatching null
                 if (q.w == 1f && q.x == 0f && q.y == 0f && q.z == 0f) return@runCatching null

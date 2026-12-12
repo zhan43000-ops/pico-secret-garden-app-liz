@@ -39,6 +39,9 @@ object Boat {
     var riding = false; private set
     val ready get() = boat != null
 
+    /** 离开花园：回到初始状态，下次进来重新 attach */
+    fun reset() { boat = null; collider = null; riding = false; yaw = 0f; x = 12.65f; y = 5.90f }
+
     fun isTarget(e: Entity?): Boolean = e != null && e == collider
 
     /** call after scene_visible.usdz was added to [root] */
