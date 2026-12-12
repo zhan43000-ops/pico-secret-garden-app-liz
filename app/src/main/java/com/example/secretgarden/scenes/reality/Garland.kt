@@ -228,7 +228,7 @@ internal class HeldBouquet(gap: Boolean) {
     }
     private val mesh: DynMesh
     val entity get() = mesh.entity
-    private var grip: Vector3? = null; private var up = Vector3(0f, 1f, 0f); private var t = 0f; private var lost = 0f; private var seen = false; private var show = 0f; private var logT = 0f
+    private var grip: Vector3? = null; private var up = Vector3(0f, 1f, 0f); private var t = 0f; private var lost = 0f; private var seen = false; private var rel = Vector3(0f, 0f, 0f); private var show = 0f; private var logT = 0f
     /** 花束顶端，撒花从这里出去 */
     val top get() = Geo.add(grip ?: Vector3(0f, 1f, 0f), Geo.mul(up, .15f))
     var formed = false; private set
@@ -260,13 +260,13 @@ internal class HeldBouquet(gap: Boolean) {
         mesh.emit(0, buf, 0, buf.n, floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f), 1f, 0f, 0f, 0f); mesh.commit(); Geo.pose(entity, Vector3(0f, 0f, 0f), s = .001f)
     }
 
-    /** [hand] 为空：刚丢失时停在原处，随后收起（不会自己飘到别处）；从未追踪到手（模拟器）时停在身前偏右 */
+    /** [hand] 为空：保持手最后相对身体的位置，跟着人走（花一直在手边，不消失）；从未追踪到手时停在身前偏右 */
     fun tick(dt: Float, time: Float, hand: Frame?, head: Vector3, yaw: Float) {
         t += dt; if (hand != null) { seen = true; lost = 0f } else lost += dt
         val c = cos(yaw); val s = sin(yaw); val g0 = grip
-        val goal = hand ?: if (seen && g0 != null) Frame(g0, up) else Frame(Vector3(head.x + c * .22f - s * .48f, head.y - .34f + .004f * sin(time), head.z - s * .22f - c * .48f), unit(Vector3(c * .12f, 1f, -s * .12f)))
-        val was = show; show = (show + (if (seen && lost > .6f) -dt / .4f else dt / .8f)).coerceIn(0f, 1f)
-        if (hand != null && was <= 0f && t > 2f) { grip = hand.grip; up = hand.up }
+        val goal = hand ?: if (seen) Frame(Vector3(head.x + c * rel.x + s * rel.z, head.y + rel.y, head.z - s * rel.x + c * rel.z), up) else Frame(Vector3(head.x + c * .22f - s * .48f, head.y - .34f + .004f * sin(time), head.z - s * .22f - c * .48f), unit(Vector3(c * .12f, 1f, -s * .12f)))
+        show = (show + dt / .8f).coerceIn(0f, 1f)
+        if (hand != null) { val d = Geo.sub(hand.grip, head); rel = Vector3(c * d.x - s * d.z, d.y, s * d.x + c * d.z) }
         // 手抖时略微平滑，手动得快时几乎不滞后
         val far = g0?.let { Geo.len(Geo.sub(goal.grip, it)) } ?: 9f; val rate = if (formed && t < 1.4f) 4f + 20f * t else 30f + 1500f * far; val k = (dt * rate).coerceAtMost(1f)
         val g = grip?.let { Geo.add(it, Geo.mul(Geo.sub(goal.grip, it), k)) } ?: goal.grip; grip = g
@@ -282,5 +282,53 @@ internal class HeldBouquet(gap: Boolean) {
         else if (x.x > y.y && x.x > z.z) { val s = sqrt(1f + x.x - y.y - z.z) * 2f; Quat(.25f * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s) }
         else if (y.y > z.z) { val s = sqrt(1f + y.y - x.x - z.z) * 2f; Quat((y.x + x.y) / s, .25f * s, (z.y + y.z) / s, (z.x - x.z) / s) }
         else { val s = sqrt(1f + z.z - x.x - y.y) * 2f; Quat((z.x + x.z) / s, (z.y + y.z) / s, .25f * s, (x.y - y.x) / s) }
+    }
+}
+
+/**
+ * 第二章手边的花束（用户选定的效果）：花头高、花茎长，柔和地跟着右手；手离开视野时飘在身前偏右，始终看得到。
+ * 白天地铁用的是更贴手的 [HeldBouquet]。
+ */
+internal class RoomBouquet(private val pool: ExecutorService) {
+    private companion object { const val N = 13 }
+    private val buf: VertBuf; private val mesh: DynMesh
+    val entity get() = mesh.entity
+    private var grip: Vector3? = null; private var up = Vector3(0f, 1f, 0f); private var t = 0f; private var lost = 9f
+    @Volatile private var busy = false; @Volatile private var ready = false
+    /** 花束顶端，撒花从这里出去 */
+    val top get() = Geo.add(grip ?: Vector3(0f, 1f, 0f), Geo.mul(up, .22f))
+
+    init {
+        val idx = ArrayList<Int>(); val r = Random(12); val pt = FloatArray(Blossom.STEM_R * 3); val sps = Blossom.species; val fl = Blossom.fillers
+        val kinds = listOf(sps[0], sps[2], fl[3], sps[14], sps[8], sps[3], fl[0], sps[4], sps[11], fl[4], sps[1], sps[9], fl[1]); val off = IntArray(N + 1); for (i in 0 until N) off[i + 1] = off[i] + kinds[i].verts + Blossom.STEM_VERTS + Blossom.LEAF_VERTS
+        buf = VertBuf(off[N])
+        for (i in 0 until N) {
+            val sp = kinds[i]; val fv = sp.verts; val one = VertBuf(fv); val o = off[i]; val a = i * 2.4f; val ra = .030f * sqrt(i.toFloat()); val h = .235f - ra * .75f + .02f * r.nextFloat(); val x = cos(a) * ra; val z = sin(a) * ra
+            val ax = unit(Vector3(x * 5f, 1f, z * 5f + .35f)); val rx = unit(cross(ax, Vector3(0f, 0f, 1f))); val fz = cross(rx, ax); val s = (if (i < 6) .044f else .032f + .008f * r.nextFloat()) * sp.size
+            Blossom.flower(one, 0, sp, .85f + .15f * r.nextFloat(), 50 + i)
+            for (k in 0 until fv) { val q = k * 3; val d = (o + k) * 3
+                fun m(v: FloatArray, w: Float, e: Vector3, out: FloatArray) { val p = v[q] * w; val u = v[q + 1] * w; val f = v[q + 2] * w
+                    out[d] = rx.x * p + ax.x * u + fz.x * f + e.x; out[d + 1] = rx.y * p + ax.y * u + fz.y * f + e.y; out[d + 2] = rx.z * p + ax.z * u + fz.z * f + e.z }
+                m(one.p, s, Vector3(x, h, z), buf.p); m(one.m, 1f, Vector3(0f, 0f, 0f), buf.m); for (c in 0..2) buf.c[d + c] = one.c[q + c]; buf.uv[(o + k) * 2] = one.uv[k * 2]; buf.uv[(o + k) * 2 + 1] = one.uv[k * 2 + 1] }
+            for (n in 0 until Blossom.STEM_R) { val k = n / (Blossom.STEM_R - 1f); val f = -.14f * x + (x + .14f * x) * k * k; val g = -.14f * z + (z + .14f * z) * k * k; pt[n * 3] = f; pt[n * 3 + 1] = -.07f + (h + .07f) * k; pt[n * 3 + 2] = g }
+            Blossom.stem(buf, o + fv, pt, .0022f)
+            Blossom.leaf(buf, o + fv + Blossom.STEM_VERTS, x * .4f, h * .42f, z * .4f, floatArrayOf(cos(a + 1.1f), 0f, sin(a + 1.1f)), floatArrayOf(0f, 1f, 0f), .075f)
+            for (k in sp.idx) idx += o + k; for (k in Blossom.stemIdx) idx += o + fv + k; for (k in Blossom.leafIdx) idx += o + fv + Blossom.STEM_VERTS + k
+        }
+        mesh = DynMesh(off[N], idx.toIntArray(), 30f, "held_bouquet")
+    }
+
+    fun tick(dt: Float, time: Float, hand: Pair<Vector3, Vector3>?, head: Vector3, yaw: Float) {
+        t += dt; if (hand != null) lost = 0f else lost += dt
+        val c = cos(yaw); val s = sin(yaw)
+        val goal = hand ?: if (lost < .5f) (grip!! to up) else (Vector3(head.x + c * .24f - s * .48f, head.y - .36f + .004f * sin(time), head.z - s * .24f - c * .48f) to unit(Vector3(c * .12f, 1f, -s * .12f)))
+        val k = (dt * (if (hand != null) 18f else 3f)).coerceAtMost(1f); val g = grip?.let { Geo.add(it, Geo.mul(Geo.sub(goal.first, it), k)) } ?: goal.first; grip = g
+        up = unit(Geo.add(up, Geo.mul(Geo.sub(goal.second, up), k * .7f)))
+        if (ready) { mesh.commit(); ready = false }
+        if (busy) return
+        busy = true
+        var rx = cross(up, Geo.sub(head, g)); if (Geo.len(rx) < .02f) rx = Vector3(1f, 0f, 0f); rx = unit(rx); val fz = cross(rx, up); val u = up
+        val m = floatArrayOf(rx.x, u.x, fz.x, rx.y, u.y, fz.y, rx.z, u.z, fz.z); val size = Geo.smooth(t / 1.2f).coerceAtLeast(.001f)
+        pool.execute { try { mesh.emit(0, buf, 0, buf.n, m, size, g.x, g.y, g.z); ready = true } catch (e: Throwable) { Log.e("RoomBouquet", "write", e) } finally { busy = false } }
     }
 }

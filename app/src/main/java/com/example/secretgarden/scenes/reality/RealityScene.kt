@@ -45,7 +45,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     private val root = Entity().also { it.setName("reality") }
     private val head = HeadPose(); private val room = RealRoom(ctx)
     private val air = AirFlowers(pool); private val clusters = ArrayList<Cluster>()
-    private val bouquet = HeldBouquet(true)
+    private val bouquet = RoomBouquet(pool)
     private var hands: HandTrackingProvider? = null
     private var gate: VortexGate? = null; private var hint: WalkHint? = null; var tapHint = false
     private var time = 0f; private var ready = false; private var blooms = 0; private var gateAt = Float.MAX_VALUE; private var told = false
@@ -54,7 +54,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     private class Track { var p: Vector3? = null; var v = Vector3(0f, 0f, 0f)
         fun add(n: Vector3?, dt: Float) { val o = p; if (n == null) { p = null; v = Vector3(0f, 0f, 0f) } else { if (o != null && dt > 0f) v = Geo.add(Geo.mul(v, .62f), Geo.mul(Geo.sub(n, o), .38f / dt)); p = n } } }
     private val left = Track(); private val right = Track(); private var pinching = false; private var held: AirFlowers.Fly? = null; private var swingWait = 0f; private var fastT = 0f; private val queue = ArrayDeque<Seed>(); private var queueT = 0f
-    private val touch = ArrayList<Vector3>()
+    private val touch = ArrayList<Vector3>(); private val freshL = com.example.secretgarden.HandFresh(); private val freshR = com.example.secretgarden.HandFresh()
 
     suspend fun mount() {
         Geo.pose(root, root.convertPositionFrom(Vector3(0f, 0f, 0f), null))          // 子实体坐标 = Stage 坐标
@@ -106,12 +106,12 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
 
     private fun toss(p: Vector3, v: Vector3) { air.take()?.let { it.p = p; it.v = v; SoundEngine.play("pickup", .45f) } }
 
-    private fun readHands(dt: Float): HeldBouquet.Frame? {
+    private fun readHands(dt: Float): Pair<Vector3, Vector3>? {
         touch.clear(); val d = runCatching { hands?.latestData }.getOrNull()
         fun j(h: HandPose, i: HandJoint.Index) = h.joint(i).position
-        for (h in listOfNotNull(d?.left, d?.right)) { touch += j(h, HandJoint.Index.PALM); touch += j(h, HandJoint.Index.INDEX_TIP) }
+        val l = freshL.check(d?.left); val r = freshR.check(d?.right)
+        for (h in listOfNotNull(l, r)) { touch += j(h, HandJoint.Index.PALM); touch += j(h, HandJoint.Index.INDEX_TIP) }
         // 左手：捏 = 取花，松开 = 按手的速度抛出
-        val l = d?.left
         if (l == null) { left.add(null, dt); pinching = false; held?.let { it.held = false; it.v = Vector3(0f, 0f, 0f) }; held = null }
         else {
             val a = j(l, HandJoint.Index.THUMB_TIP); val b = j(l, HandJoint.Index.INDEX_TIP); val gap = Geo.len(Geo.sub(a, b)); val mid = Geo.mul(Geo.add(a, b), .5f); left.add(mid, dt)
@@ -122,14 +122,16 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
             held?.let { it.p = Geo.add(mid, Vector3(0f, .02f, 0f)) }
         }
         // 右手：花束；快速挥动就撒出几朵
-        val r = d?.right; swingWait -= dt
+        swingWait -= dt
         if (r == null) { right.add(null, dt); return null }
-        right.add(j(r, HandJoint.Index.PALM), dt); val sp = Geo.len(right.v)
+        val palm = j(r, HandJoint.Index.PALM); val ax = Geo.sub(j(r, HandJoint.Index.INDEX_PROXIMAL), j(r, HandJoint.Index.LITTLE_PROXIMAL)); val al = Geo.len(ax); right.add(palm, dt)
+        if (al < .01f) return null
+        val up = Geo.mul(ax, 1f / al); val sp = Geo.len(right.v)
         fastT = if (sp > 2.4f && sp < 6.5f) fastT + dt else 0f          // 连续几帧都快才算挥手，追踪跳一下不算
         if (fastT > .05f && swingWait <= 0f && time > 3f) { swingWait = 1f; val k = if (sp > 3.5f) 3.5f / sp else 1f
             repeat(3) { toss(bouquet.top, Geo.add(Geo.mul(right.v, k * (.8f + .3f * rnd.nextFloat())), Vector3((rnd.nextFloat() - .5f) * .9f, .3f + .5f * rnd.nextFloat(), (rnd.nextFloat() - .5f) * .9f))) }
             Log.i(TAG, "swing $sp") }
-        return HeldBouquet.frame(r)
+        return Geo.mul(Geo.add(palm, j(r, HandJoint.Index.MIDDLE_INTERMEDIATE)), .5f) to up
     }
 
     private fun debug() {
@@ -160,6 +162,6 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         gate?.let { g -> g.tick(dt, head.pos); SoundEngine.gardenTarget = .9f * Geo.smooth((3f - g.dist) / 2f) }          // 越靠近漩涡，越听得见花园
         hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
         dbgT += dt; if (dbgT > .5f) { dbgT = 0f; debug() }
-        logT += dt; if (logT > 5f) { logT = 0f; Log.i(TAG, "dt=%.1fms planes=${room.count} mesh=${room.patches} clusters=${clusters.size} gate=${gate?.dist}".format(dt0 * 1000)) }
+        logT += dt; if (logT > 5f) { logT = 0f; Log.i(TAG, "dt=%.1fms planes=${room.count} mesh=${room.patches} clusters=${clusters.size} gate=${gate?.dist} right=${if (freshR.stale) "lost" else right.p?.let { Geo.sub(it, head.pos) }}".format(dt0 * 1000)) }
     }
 }

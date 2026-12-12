@@ -766,15 +766,16 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private fun easeOutBack(x: Float): Float { val c1 = 1.4f; val c3 = c1 + 1f; return 1f + c3 * (x - 1f).pow(3) + c1 * (x - 1f).pow(2) }
 
     /** 真实掌心（root 坐标）；没有手部追踪数据时为 null */
+    private val freshL = com.example.secretgarden.HandFresh(); private val freshR = com.example.secretgarden.HandFresh()
     private fun palm(left: Boolean): Vector3? = runCatching {
         val d = handTracker?.latestData ?: return null
-        val hp = (if (left) d.left else d.right) ?: return null
+        val hp = (if (left) freshL.check(d.left) else freshR.check(d.right)) ?: return null
         root.convertPositionFrom(hp.joint(HandJoint.Index.PALM).position, null)
     }.getOrNull()
 
     /** 真实右手的拳心与花茎方向（root 坐标） */
     private fun handFrame(): HeldBouquet.Frame? = runCatching {
-        HeldBouquet.frame(handTracker?.latestData?.right ?: return null) { root.convertPositionFrom(it, null) }
+        HeldBouquet.frame(freshR.check(handTracker?.latestData?.right) ?: return null) { root.convertPositionFrom(it, null) }
     }.getOrNull()
 
     @Suppress("unused") private fun unused() = abs(0f) + MaterialCullingMode.NONE.ordinal
