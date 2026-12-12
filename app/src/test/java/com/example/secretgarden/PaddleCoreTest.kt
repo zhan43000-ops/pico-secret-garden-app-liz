@@ -31,4 +31,7 @@ class PaddleCoreTest {
     @Test fun reachOnce() = run(rest, { t -> PaddleCore.Sample(.3f + .2f * (t - 2).coerceIn(0f, 1f) - .2f * (t - 3.5f).coerceIn(0f, 1f), -.35f, 0f) }).mostly("idle", .99f)
     /** 双手划时一只手每秒丢 0.3 秒：不该变成转弯 */
     @Test fun dropouts() { val s = stroke(1f, .07f, 0f, -.3f); val m = run({ t -> if (t % 1f < .3f) null else s(t) }, stroke(1f, .07f, PI.toFloat(), -.3f)); m.mostly("walk", .8f); assertTrue(m["right"] == null && m["left"] == null) }
+    /** 快速前划时掌心每秒翻出 0.3 秒：不该变成后退 */
+    @Test fun palmFlicks() { val a = stroke(1.6f, .09f, 0f, 0f); val b = stroke(1.6f, .09f, PI.toFloat(), 0f); fun o(t: Float) = if (t % 1f < .3f) .9f else -.2f
+        val m = run({ t -> a(t)!!.let { PaddleCore.Sample(it.f, it.u, o(t)) } }, { t -> b(t)!!.let { PaddleCore.Sample(it.f, it.u, o(t)) } }); m.mostly("walk"); assertTrue(m["back"] == null) }
 }

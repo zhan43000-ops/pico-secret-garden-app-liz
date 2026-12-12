@@ -29,7 +29,7 @@ class PaddleCore {
     /** 累计划动次数：每划出完整的一下加一，用来给游泳 / 划船加速和配水声；[strokeSide] 1 左 -1 右 */
     var strokes = 0; private set
     var strokeSide = 0; private set
-    private var back = false; private var soloSince = 0L; private var soloSide = 0
+    private var back = false; private var outT = 0f; private var soloSince = 0L; private var soloSide = 0
 
     private fun track(h: Hand, s: Sample?, blocked: Boolean, now: Long, dt: Float) {
         while (h.marks.isNotEmpty() && now - h.marks.first() > WINDOW) h.marks.removeFirst()
@@ -65,8 +65,10 @@ class PaddleCore {
         val both = (a > 0 && b > 0 && a + b >= 3) || (walking && now - last < 900 && a + b >= 1)
         if (solo && now - last < 700) mode = if (side > 0) "left" else "right"
         else if (both && side == 0) {
-            val out = (left.out + right.out) / 2
-            if (!walking) back = out > 0.45f else if (back && out < 0.25f) back = false else if (!back && out > 0.5f) back = true
+            // 两只手都要掌心朝外；前进途中要持续 0.6 秒才改成后退，快速划水时掌心偶尔翻一下不算
+            val out = minOf(left.out, right.out)
+            outT = if (out > 0.42f) outT + dt else 0f
+            if (!walking) back = out > 0.42f else if (back && out < 0.2f) back = false else if (!back && outT > 0.6f) back = true
             mode = if (back) "back" else "walk"
         } else if (!(side != 0 && walking && now - last < 400)) mode = "idle"
         val sp = (left.speed + right.speed) * 0.5f
