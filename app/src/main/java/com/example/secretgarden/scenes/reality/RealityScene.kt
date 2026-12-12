@@ -45,7 +45,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     private val root = Entity().also { it.setName("reality") }
     private val head = HeadPose(); private val room = RealRoom(ctx)
     private val air = AirFlowers(pool); private val clusters = ArrayList<Cluster>()
-    private val bouquet = HeldBouquet(pool)
+    private val bouquet = HeldBouquet(true)
     private var hands: HandTrackingProvider? = null
     private var gate: VortexGate? = null; private var hint: WalkHint? = null; var tapHint = false
     private var time = 0f; private var ready = false; private var blooms = 0; private var gateAt = Float.MAX_VALUE; private var told = false
@@ -106,7 +106,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
 
     private fun toss(p: Vector3, v: Vector3) { air.take()?.let { it.p = p; it.v = v; SoundEngine.play("pickup", .45f) } }
 
-    private fun readHands(dt: Float): Pair<Vector3, Vector3>? {
+    private fun readHands(dt: Float): HeldBouquet.Frame? {
         touch.clear(); val d = runCatching { hands?.latestData }.getOrNull()
         fun j(h: HandPose, i: HandJoint.Index) = h.joint(i).position
         for (h in listOfNotNull(d?.left, d?.right)) { touch += j(h, HandJoint.Index.PALM); touch += j(h, HandJoint.Index.INDEX_TIP) }
@@ -124,14 +124,12 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         // 右手：花束；快速挥动就撒出几朵
         val r = d?.right; swingWait -= dt
         if (r == null) { right.add(null, dt); return null }
-        val palm = j(r, HandJoint.Index.PALM); val ax = Geo.sub(j(r, HandJoint.Index.INDEX_PROXIMAL), j(r, HandJoint.Index.LITTLE_PROXIMAL)); val al = Geo.len(ax); right.add(palm, dt)
-        if (al < .01f) return null
-        val up = Geo.mul(ax, 1f / al); val sp = Geo.len(right.v)
+        right.add(j(r, HandJoint.Index.PALM), dt); val sp = Geo.len(right.v)
         fastT = if (sp > 2.4f && sp < 6.5f) fastT + dt else 0f          // 连续几帧都快才算挥手，追踪跳一下不算
         if (fastT > .05f && swingWait <= 0f && time > 3f) { swingWait = 1f; val k = if (sp > 3.5f) 3.5f / sp else 1f
             repeat(3) { toss(bouquet.top, Geo.add(Geo.mul(right.v, k * (.8f + .3f * rnd.nextFloat())), Vector3((rnd.nextFloat() - .5f) * .9f, .3f + .5f * rnd.nextFloat(), (rnd.nextFloat() - .5f) * .9f))) }
             Log.i(TAG, "swing $sp") }
-        return Geo.mul(Geo.add(palm, j(r, HandJoint.Index.MIDDLE_INTERMEDIATE)), .5f) to up
+        return HeldBouquet.frame(r)
     }
 
     private fun debug() {

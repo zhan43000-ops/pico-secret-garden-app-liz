@@ -11,6 +11,7 @@ import android.util.Log
 import com.example.secretgarden.SceneConfig
 import com.example.secretgarden.SceneDirector
 import com.example.secretgarden.audio.SoundEngine
+import com.example.secretgarden.scenes.reality.HeldBouquet
 import com.example.secretgarden.scenes.subway.Geo.add
 import com.example.secretgarden.scenes.subway.Geo.mul
 import com.pico.spatial.core.container.SpatialViewContent
@@ -58,7 +59,7 @@ import kotlin.random.Random
  *
  * [day] = true：捡完花园里的垃圾后回到的白天车厢（用户给的画面，见 tools/day_subway）。
  *  没有乘客、反光人物和双手对位；窗外天空、树林是两层各自转动的圆筒；睁眼后面前出现捧花的手，
- *  真实右手与画中捧花的手对齐后，画面碎成光点，真手上出现跟随的粒子花束（[HandBouquet]），
+ *  真实右手与画中捧花的手对齐后，画面碎成光点，真手上出现跟随的立体花束（[HeldBouquet]，与第二章同一束），
  *  阳光光斑（[DayLight]）和窗外景色随列车水平后退；随后绘本再次从天而降、自动翻开，升起第二章投影；轻触文字 → [mount] 的 next 回调。
  */
 class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean = false) {
@@ -126,7 +127,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     // 白天：窗外两层圆筒 + 拿花的手
     private var skyRing: Entity? = null; private var treeRing: Entity? = null
     private val outsideMats = ArrayList<UnlitMaterial>()
-    private var bouquet: HandBouquet? = null
+    private var bouquet: HeldBouquet? = null
     private var light: DayLight? = null
     private val treeSpeed = cfg.f("daySubway", "treeSpeed", 9f)       // 窗外树林后退速度（度/秒）
     private val skySpeed = cfg.f("daySubway", "skySpeed", 0.4f)
@@ -306,7 +307,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         step("pano")
         if (day) {
             light = DayLight(ctx) { x, y -> add(eye, mul(curve(X0 + x / 4096f * (X1 - X0), Y0 + y / 1700f * (Y1 - Y0), k), 0.992f)) }.also { carriage.addChild(it.entity) }
-            step("light"); bouquet = HandBouquet(ctx)
+            step("light"); bouquet = HeldBouquet(false)
             step("light+bouquet")
         } else {
         refl = ReflectionHead(ctx, eye) { rx, ry -> curve(rx, ry, k) }.also { carriage.addChild(it.entity) }
@@ -374,7 +375,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         skyRing?.let { Geo.tf(it).setQuaternion(Quat(Vector3(0f, 1f, 0f), Math.toRadians(((time * skySpeed) % 360f).toDouble()).toFloat())) }
         treeRing?.let { Geo.tf(it).setQuaternion(Quat(Vector3(0f, 1f, 0f), Math.toRadians(((time * treeSpeed) % 360f).toDouble()).toFloat())) }
         light?.tick(time * treeSpeed * 9f, (0.94f + 0.06f * sin(time * 0.8f)) * (1f - 0.45f * holo.dim))
-        bouquet?.let { b -> if (b.formed) b.tick(dt, time, handFrame(), eye) }
+        bouquet?.let { b -> if (b.formed) b.tick(dt, time, handFrame(), eye, 0f) }
     }
 
     /** 绘本：book 实体原点在书脊；右页绕书脊（u 轴）从合上（-π，封面朝上）翻到摊开（0）。 */
@@ -761,14 +762,9 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         root.convertPositionFrom(hp.joint(HandJoint.Index.PALM).position, null)
     }.getOrNull()
 
-    /** 真实右手的握点与花茎方向（root 坐标）：茎沿小指根 → 食指根，穿过拳心 */
-    private fun handFrame(): HandBouquet.Frame? = runCatching {
-        val hp = handTracker?.latestData?.right ?: return null
-        fun j(i: HandJoint.Index) = root.convertPositionFrom(hp.joint(i).position, null)
-        val palm = j(HandJoint.Index.PALM); val fold = j(HandJoint.Index.MIDDLE_INTERMEDIATE)
-        val a = Geo.sub(j(HandJoint.Index.INDEX_PROXIMAL), j(HandJoint.Index.LITTLE_PROXIMAL)); val l = Geo.len(a)
-        if (l < 0.01f) return null
-        HandBouquet.Frame(mul(add(palm, fold), 0.5f), mul(a, 1f / l))
+    /** 真实右手的拳心与花茎方向（root 坐标） */
+    private fun handFrame(): HeldBouquet.Frame? = runCatching {
+        HeldBouquet.frame(handTracker?.latestData?.right ?: return null) { root.convertPositionFrom(it, null) }
     }.getOrNull()
 
     @Suppress("unused") private fun unused() = abs(0f) + MaterialCullingMode.NONE.ordinal
