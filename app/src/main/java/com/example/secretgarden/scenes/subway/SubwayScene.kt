@@ -526,7 +526,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
 
     private fun free(dt: Float) {
         freeT += dt
-        if (!announced && freeT > 2.5f) { announced = true; SoundEngine.announce("列车前方到站，秘密花园。") }
+        if (!announced && freeT > 2.5f) { announced = true; SoundEngine.announce() }
         // 双手引导
         if (freeT > handsDelay && hands.state == HandGuide.State.HIDDEN) {
             root.addChild(hands.root); hands.show()

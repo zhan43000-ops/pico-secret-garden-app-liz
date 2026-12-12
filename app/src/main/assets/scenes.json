@@ -2,7 +2,8 @@
   "order": ["subway", "intro", "garden"],
   "subway": {
     "eyeY": 1.25,
-    "panoScale": 1.5,
+    "panoScale": 1.8,
+    "handsDistance": 0.36,
     "headLimitX": 0.25,
     "headLimitY": 0.2,
     "headLimitZ": 0.2,

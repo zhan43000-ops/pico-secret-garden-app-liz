@@ -4,9 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.speech.tts.TextToSpeech
 import android.util.Log
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -17,7 +15,7 @@ import kotlin.random.Random
 
 /**
  * 网页版 Web Audio 实时合成的原生移植（无外部音频文件），AudioTrack 立体声 22.05 kHz 流式输出。
- *  地铁：低频轰鸣（棕噪 + 低通）+ 车厢中频噪声 + 高频嘶声 + 轮轨"咔哒" + 隧道掠过声 + 报站（叮咚 + TTS 语音）
+ *  地铁：低频轰鸣（棕噪 + 低通）+ 车厢中频噪声 + 高频嘶声 + 轮轨"咔哒" + 隧道掠过声 + 报站（叮咚 + 打包录音）
  *  投影：风声（带通噪声）+ 鸟鸣 + 八音盒五声音阶琶音；双手锁定的"嘀"声与和弦
  * 所有调用都可在任意线程，事件通过队列交给音频线程。
  */
@@ -27,8 +25,7 @@ object SoundEngine {
 
     @Volatile private var running = false
     private var thread: Thread? = null
-    private var tts: TextToSpeech? = null
-    @Volatile private var ttsReady = false
+    @Volatile private var announcePcm: FloatArray? = null
 
     // 目标增益（主线程写，音频线程平滑跟随）
     @Volatile var masterTarget = 0f
@@ -93,6 +90,23 @@ object SoundEngine {
         }
     }
 
+    /** 播放一段录音（单声道 22.05 kHz） */
+    private class Clip(start: Long, val pcm: FloatArray, val gain: Float) : Voice(start) {
+        override val bus = 0
+        override fun sample(i: Long): Float = if (i >= pcm.size) Float.NaN else pcm[i.toInt()] * gain
+    }
+
+    /** 读 16 位单声道 WAV（采样率须为 [SR]） */
+    private fun loadWav(ctx: Context, asset: String): FloatArray {
+        val b = java.nio.ByteBuffer.wrap(ctx.assets.open(asset).use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.position(12)
+        while (true) {
+            val id = b.int; val n = b.int
+            if (id == 0x61746164) return FloatArray(n / 2) { b.short / 32768f }     // "data"
+            b.position(b.position() + n)
+        }
+    }
+
     private class Biquad(var b0: Float, var b1: Float, var b2: Float, var a1: Float, var a2: Float) {
         private var x1 = 0f; private var x2 = 0f; private var y1 = 0f; private var y2 = 0f
         fun run(x: Float): Float { val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y }
@@ -122,22 +136,12 @@ object SoundEngine {
         running = true
         masterTarget = 0.9f
         thread = Thread({ loop() }, "SoundEngine").apply { priority = Thread.MAX_PRIORITY; start() }
-        runCatching {
-            tts = TextToSpeech(ctx.applicationContext) { st ->
-                if (st == TextToSpeech.SUCCESS) {
-                    val r = tts?.setLanguage(Locale.SIMPLIFIED_CHINESE) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                    ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
-                    tts?.setSpeechRate(0.92f)
-                }
-                Log.i(TAG, "tts init status=$st ready=$ttsReady")
-            }
-        }.onFailure { Log.w(TAG, "tts unavailable", it) }
+        announcePcm = runCatching { loadWav(ctx, "audio/announce_zh.wav") }.onFailure { Log.e(TAG, "announce clip failed", it) }.getOrNull()
         Log.i(TAG, "started")
     }
 
     fun stop() {
         running = false
-        runCatching { tts?.stop(); tts?.shutdown() }; tts = null
     }
 
     /** 轮轨：两节车轮依次压过轨缝 */
@@ -150,17 +154,15 @@ object SoundEngine {
 
     fun whoosh() { pending += Whoosh(at(0f)) }
 
-    /** 报站：叮咚 + 中文语音（系统 TTS 没有中文时只有叮咚） */
-    fun announce(text: String) {
+    /** 报站：叮咚 + 打包的中文录音（不依赖系统 TTS：部分头显的引擎自称支持中文却不出声） */
+    fun announce() {
         for ((dt, f) in listOf(0f to 659.3f, 0.5f to 523.3f)) {
-            pending += Tone(at(0.05f + dt), f, f, 0f, 0.07f, 1.4f, false, 0)
-            pending += Tone(at(0.05f + dt), f * 2, f * 2, 0f, 0.015f, 0.8f, false, 0)
+            pending += Tone(at(0.05f + dt), f, f, 0f, 0.12f, 1.4f, false, 0)
+            pending += Tone(at(0.05f + dt), f * 2, f * 2, 0f, 0.025f, 0.8f, false, 0)
         }
-        Thread {
-            Thread.sleep(1300)
-            if (ttsReady) runCatching { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "announce") }
-            else Log.i(TAG, "tts not ready, chime only: $text")
-        }.start()
+        val pcm = announcePcm
+        if (pcm != null) pending += Clip(at(1.5f), pcm, 0.75f)
+        Log.i(TAG, "announce voice=${pcm != null} samples=${pcm?.size}")
     }
 
     /** 鸟鸣：几声快速上滑的短音 */

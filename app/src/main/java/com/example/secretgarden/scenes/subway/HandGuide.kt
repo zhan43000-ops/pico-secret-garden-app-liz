@@ -71,7 +71,7 @@ internal class HandGuide(
         val img: Bitmap = Geo.bitmap(ctx, "subway/hand_$k.png")
         val w = HAND_H * img.width / img.height
         val h = HAND_H
-        val center = Vector3(if (k == 'l') -0.15f else 0.15f, eye.y - 0.09f, -0.46f)
+        val center = Vector3(if (k == 'l') -0.14f else 0.14f, eye.y - 0.09f, -com.example.secretgarden.SceneDirector.cfg.f("subway", "handsDistance", 0.36f))
         val palmLocal: Vector3          // 画中手心（root 坐标）
         val handMat = Geo.textured(img, BlendingMode.TRANSPARENT)
         val handEntity: Entity
