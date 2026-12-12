@@ -148,6 +148,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     private var freeT = 0f
     private var announced = false
     private var lockAt = -1f
+    private var awayT = 0f; private var tickT = 0f      // 用户背对场景多久了（先启动 app 后戴头显时，画面会落在背后）
     private var bookT = -1f
     private var bookOpened = false
     private var tilt = READ_TILT
@@ -211,7 +212,11 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         val l = lastHead
         val jumped = l != null && !slowFrame && (Geo.len(Geo.sub(h, l)) > 0.3f || abs(wrap(yaw - lastYaw)) > 0.5f)
         // 闭眼时一直对准当前头部位置和朝向（刚戴上、坐下还在调整），睁眼后固定
-        if (anchor == null || jumped || (phase == Phase.EYES && phaseT < eyesClosed)) {
+        val dtA = (time - tickT).coerceIn(0f, 0.1f); tickT = time
+        awayT = if (abs(wrap(yaw - sceneYaw)) > 1.3f && abs(wrap(yaw - lastYaw)) < 0.02f) awayT + dtA else if (abs(wrap(yaw - sceneYaw)) < 1.1f) 0f else awayT
+        val behind = awayT > 1.5f          // 看向 75 度以外并停住 1.5 秒：把场景转到用户正面
+        if (behind) { awayT = 0f; Log.i(TAG, "facing away -> recentered, yaw=%.0f".format(Math.toDegrees(yaw.toDouble()))) }
+        if (anchor == null || jumped || behind || (phase == Phase.EYES && phaseT < eyesClosed)) {
             anchor = Vector3(h.x, h.y, h.z); sceneYaw = yaw
             if (jumped) Log.i(TAG, "head pose jumped -> recentered, yaw=%.0f".format(Math.toDegrees(yaw.toDouble())))
         }
