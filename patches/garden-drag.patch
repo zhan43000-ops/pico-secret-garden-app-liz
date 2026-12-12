@@ -312,7 +312,24 @@
                  items.add(it); byCollider[col] = it
              }
              Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
-@@ -101,6 +101,12 @@
+@@ -84,6 +84,16 @@
+         }
+     }
+ 
++    /** 垃圾上方的一小团暖光，远远就能看到该去哪里捡 */
++    private fun beacon(root: Entity, p: Vector3): Entity {
++        val e = Entity(); Geo.pose(e, Vector3(p.x, p.y + 0.45f, p.z)); root.addChild(e)
++        for ((r, a) in listOf(0.010f to 0.5f, 0.018f to 0.2f, 0.030f to 0.09f, 0.048f to 0.04f, 0.070f to 0.02f)) {     // 多层叠出柔和光晕
++            val m = Geo.additive(com.pico.spatial.core.math.Color4(1f, 0.8f, 0.42f, 1f), a)
++            val s = Entity(); s.components[com.pico.spatial.core.ecs.ModelComponent::class.java] = com.pico.spatial.core.ecs.ModelComponent(com.pico.spatial.core.ecs.resource.MeshResource.createSphere(r), m); e.addChild(s)
++        }
++        return e
++    }
++
+     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
+ 
+     fun onTap(e: Entity?) {
+@@ -91,6 +101,12 @@
          pick(it, "tap")
      }
  
@@ -325,7 +342,7 @@
      private fun pick(it: Item, how: String) {
          if (it.picked) return
          it.picked = true
-@@ -110,7 +116,8 @@
+@@ -100,7 +116,8 @@
          scope.launch {
              // trash shrinks away (0.4 s); splats cannot be scaled through the root, so they are just hidden
              val tr = it.trash
