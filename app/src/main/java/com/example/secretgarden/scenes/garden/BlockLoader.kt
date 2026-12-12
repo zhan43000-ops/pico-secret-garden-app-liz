@@ -206,7 +206,7 @@ object BlockLoader {
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
             val hands = HandWalk(); scope.launch { hands.start() }
-            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw).also { content.addEntity(it.entity) } else null
+            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.TASK, 8f, WalkHint.WALK).also { content.addEntity(it.entity) } else null
             var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
             /** 原地转身（左为正，弧度）；坐船时船头一起转 */
             fun rotate(a: Float) { val g = atan2(-tan[0], tan[1]) + a; tan = floatArrayOf(-sin(g), cos(g)); if (Boat.riding) Boat.turnTo(tan).let { pos = floatArrayOf(it[0], it[1], it[2]) } }
@@ -214,6 +214,7 @@ object BlockLoader {
             val swim = Swim(content, root); var edge = 0L; var edgePrev = 0L; var walked = 0f; var foot = 1f; var lastRustle = 0L
             fun showHint(lines: List<String>) { hint?.let { h -> content.removeEntity(h.entity) }
                 hmd?.latestData?.hmdPose?.position?.let { hp -> hint = WalkHint(hp, headYawNow() ?: headYaw, lines).also { content.addEntity(it.entity) } } }
+            Interact.onPicked = { k, n -> showHint(listOf(if (k < n) "开出了一朵花　已拾起 $k / $n" else "花园重新焕发了生机　$n / $n", if (k < n) "继续寻找下一处暖光" else "谢谢你弯下腰，拾起了它们", if (k < n) "A flower bloomed · Look for the next warm light" else "The garden is alive again")) }
             fun startSwim(dx: Float, dy: Float) { swim.dive(pos[0], pos[1], pos[2] + eye, dx, dy); showHint(WalkHint.SWIM) }
             /** 自由移动：到边界时贴着边滑动，不会卡死；走到水边继续往前就跳下去游泳；坐船只在水面上走，遇岸贴着岸滑 */
             fun go(dx: Float, dy: Float, now: Long) {
@@ -249,7 +250,7 @@ object BlockLoader {
             var last = SystemClock.elapsedRealtime(); var lastLog = last; var lastFrames = frames
             while (true) {
                 delay(11)
-                val now = SystemClock.elapsedRealtime(); val dt = (now - last) / 1000f; last = now
+                val now = SystemClock.elapsedRealtime(); val dt = ((now - last) / 1000f).coerceAtMost(0.06f); last = now      // 休眠或卡顿后不补走，避免瞬移
                 if (touring && s < total) {
                     s = (s + speed * dt).coerceAtMost(total)
                     if (s >= total) Log.i(TAG, "TOUR END (dock)")
@@ -263,9 +264,11 @@ object BlockLoader {
                     if (swim.active) {
                         val lh = hmd?.latestData?.hmdPose?.position
                         swim.tick(dt, lh ?: Vector3(head.x, headY, head.z), headYawNow() ?: headYaw)
-                        pos = floatArrayOf(swim.x, swim.y, swim.eyeZ - eye); zEye = pos[2]; moved = true
+                        pos = floatArrayOf(swim.x, swim.y, swim.eyeZ - eye + (if (swim.afloat && lh != null) (headY - lh.y).coerceIn(0f, 0.3f) else 0f));      // 低头时视线也不会没入水面
+                        zEye = pos[2]; moved = true
                         if (!swim.active) { pos = floatArrayOf(swim.x, swim.y, WalkMap.height(swim.x, swim.y) ?: 0.1f); zEye = pos[2] }
                     } else swim.idle(dt)
+                    Boat.tickIcons(root, dt, pos[0], pos[1]); Interact.tickIcon(root, dt, pos[0], pos[1])
                     // 码头尽头 / 小船旁边：提示可以坐船或游泳，离开 4 米后再来会重新提示
                     if (!swim.active && !Boat.riding) {
                         val de = tour.last(); val dd = minOf(hypot(pos[0] - de[0], pos[1] - de[1]), hypot(pos[0] - Boat.x, pos[1] - Boat.y) - 0.6f)
@@ -295,7 +298,7 @@ object BlockLoader {
                         } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
                         if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
                         hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
-                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null } }
+                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null; h.then?.let { n -> showHint(n) } } }
                     }
                     hmd?.latestData?.hmdPose?.position?.y?.let { y ->      // 坐下 / 站起超过 12 cm 时视角高度跟回来，小幅点头弯腰保留
                         val over = (y - headY) - (y - headY).coerceIn(-0.12f, 0.12f)

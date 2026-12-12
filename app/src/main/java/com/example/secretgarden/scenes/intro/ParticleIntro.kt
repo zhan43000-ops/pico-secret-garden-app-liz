@@ -31,7 +31,7 @@ private const val TAG = "ParticleIntro"
 
 /**
  * 粒子开场（节点严格按顺序）：
- *   0 从地铁投影画面的位置爆开，铺满前后几米的空间并缓缓环绕
+ *   0 在四周的空间里陆续亮起（接住地铁投影飘散的光点），分层绕着观者旋转
  *   1 蓄力后由近到远聚合，鸟门、小径、灯笼、花丛、小船都先由粒子成形；天光微亮
  *   2 [reveal] 交来的真实花园加载完之前，粒子停在成形状态轻轻浮动，绝不先露出模型
  *   3 高斯花园淡入、天光亮起 → 4 模型（小径等）淡入 → 5 粒子向上飘散淡出 → 结束（发光、垃圾等由 BlockLoader 之后加载）
@@ -51,6 +51,7 @@ object ParticleIntro {
     private const val STRIDE = 16
     private var n = 0
     private lateinit var data: FloatArray
+    private lateinit var wide: BooleanArray       // 起点离目标很远 = 参与旋转的粒子
     private var mesh: MeshResource? = null
     private var mat: UnlitMaterial? = null
     private var pointsEntity: Entity? = null
@@ -73,6 +74,8 @@ object ParticleIntro {
         val fb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
         data = FloatArray(fb.remaining()).also { fb.get(it) }
         n = data.size / 10
+        wide = BooleanArray(n) { i -> val o = i * 10; val ax = data[o + 3] - data[o]; val ay = data[o + 4] - data[o + 1]; val az = data[o + 5] - data[o + 2]
+            val tx = data[o] - EX; val tz = data[o + 2] - EZ; ax * ax + ay * ay + az * az > 0.25f * (tx * tx + tz * tz) + 0.3f }
         buf = ByteBuffer.allocateDirect(n * STRIDE).order(ByteOrder.nativeOrder())
         writeRange(0, n, 0f, 0f, 0f)
         val desc = RawMeshDescriptorBuilder()
@@ -112,7 +115,7 @@ object ParticleIntro {
     private fun view() = buf.duplicate().also { it.rewind() }
     private fun smootherstep(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * t * (t * (t * 6 - 15) + 10) }
 
-    // 花园坐标里观者的眼睛，以及地铁投影画面所在的位置（眼前 1.2 m）：粒子从那里爆开，和投影离场接成一个动作
+    // 花园坐标里观者的眼睛和朝向
     private const val EX = 4.7465f; private const val EY = 0.65f; private const val EZ = -0.9003f
     private const val FX = -0.0993f; private const val FZ = -0.995f
     private const val HOLD = 1.1f            // 爆开后漂浮多久才开始聚合
@@ -126,29 +129,30 @@ object ParticleIntro {
             val x = ((u - data[o + 9]) / WINDOW).coerceIn(0f, 1f)
             // 先向外轻轻一张（蓄力），再收拢
             val k = smootherstep(x) - 0.10f * sin(3.14159f * (x * 2.6f).coerceAtMost(1f))
-            val bu = (t - fr * 0.45f).coerceAtLeast(0f) / 1.9f; val e = if (bu >= 1f) 1f else 1f - (1f - bu) * (1f - bu) * (1f - bu) * (1f - bu)
-            // 起点：投影画面那一片（1 m x 0.5 m）；展开到前后纵深的大空间；绕着观者缓缓旋转，近处转得快
-            // 低差异序列铺满一个椭圆，没有条纹
-            val qr = kotlin.math.sqrt(((i * 0.7548776662) % 1.0).toFloat()) * 0.55f; val qa = ((i * 0.5698402910) % 1.0).toFloat() * 6.28318f
-            val gx = qr * cos(qa); val gy = qr * sin(qa) * 0.5f
-            val ox = EX + FX * 1.2f - FZ * gx; val oy = EY - 0.05f + gy; val oz = EZ + FZ * 1.2f + FX * gx
-            var sx = ox + (data[o + 3] - ox) * e; val sy = oy + (data[o + 4] - oy) * e; var sz = oz + (data[o + 5] - oz) * e
-            val dx = sx - EX; val dz = sz - EZ; val dist = kotlin.math.sqrt(dx * dx + dz * dz)
-            val an = (0.05f * t + 0.10f * e) * (1.6f / (0.8f + dist * 0.35f)) * (1f - k.coerceIn(0f, 1f)) * 0.6f
-            val ca = cos(an); val sa = sin(an); sx = EX + ca * dx + sa * dz; sz = EZ - sa * dx + ca * dz
+            // 没有集中的起点：粒子就在四周的空间里陆续亮起，接住地铁投影飘散出来的光点
+            val lit = smootherstep((t - fr * 1.3f) / 0.9f)
+            val e = 1f - smootherstep(1f - (t / 3f).coerceAtMost(1f))
+            val g = 0.72f + 0.28f * e
+            val dx = (data[o + 3] - EX) * g; val dz = (data[o + 5] - EZ) * g; val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+            // 鸟门粒子只轻轻转动，始终看得出造型；其余粒子分成几层绕着观者旋转，边转边收进最后的位置
+            val fr2 = (i * 0.7548776662 % 1.0).toFloat(); val open = (1f - k).coerceIn(0f, 1f)
+            val an = if (wide[i]) (0.9f + 0.35f * t) * (0.97f + 0.06f * fr2) * (2.2f / (1.2f + dist * 0.3f)) * open else (0.04f * t + 0.16f) * open
+            val ca = cos(an); val sa = sin(an); val sx = EX + ca * dx + sa * dz; val sz = EZ - sa * dx + ca * dz
+            val sy = EY + (data[o + 4] - EY) * g + (if (wide[i]) 0.03f * sin(an * 2.2f + fr * 6.283f) * open else 0f)
             val free = (1f - k).coerceIn(0f, 1f); val amp = 0.006f + 0.06f * free + rise * 0.12f
             b.putFloat(p, sx + (data[o] - sx) * k + amp * sin(sway * 1.1f + ph))
             b.putFloat(p + 4, sy + (data[o + 1] - sy) * k + amp * sin(sway * 0.8f + ph * 1.7f) + rise * rise * (0.25f + 0.5f * fr))
             b.putFloat(p + 8, sz + (data[o + 2] - sz) * k + amp * sin(sway * 0.9f + ph * 2.3f))
             // 近亮远暗，散开时也看得出前后
-            val lum = 1f - free * (0.42f + dist * 0.05f).coerceIn(0f, 0.8f)
+            val lum = (1f - free * (if (wide[i]) dist * 0.03f else 0.55f + dist * 0.03f).coerceIn(0f, 0.8f)) * lit
             for (c in 0..2) b.put(p + 12 + c, ((1f + (data[o + 6 + c] - 1f) * k.coerceIn(0f, 1f)) * lum * 255f).toInt().coerceIn(0, 255).toByte())
-            b.put(p + 15, 255.toByte())
+            b.put(p + 15, (255f * lit).toInt().toByte())
         }
     }
 
     // 近处的大光尘：有真实的近大远小，从投影处涌出、掠过身边，再随花园成形散去
-    private const val NM = 420
+    private val RING_R = floatArrayOf(1.5f, 2.2f, 3.1f, 4.3f, 5.8f); private val RING_T = floatArrayOf(0.30f, -0.24f, 0.42f, -0.36f, 0.22f)     // 同 build_garden_extras.py
+    private const val NM = 5200
     private var motes: com.example.secretgarden.scenes.subway.QuadParticles? = null
     private lateinit var mr: FloatArray
     private fun softDot(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
@@ -157,22 +161,30 @@ object ParticleIntro {
         val r = kotlin.random.Random(5); mr = FloatArray(NM * 4) { r.nextFloat() }
         motes = com.example.secretgarden.scenes.subway.QuadParticles(NM, softDot(), BlendingMode.ADD, Vector3(-20f, -10f, -20f), Vector3(30f, 20f, 20f), "intro_motes").also { parent.addChild(it.entity) }
     }
+    private val mBusy = AtomicBoolean(false); private val mFresh = AtomicBoolean(false)
+    /** 光带在后台线程算，主线程只提交 */
     private fun tickMotes(t: Float) {
         val m = motes ?: return
+        if (mFresh.get()) { m.commit(); mFresh.set(false) }
+        if (mBusy.compareAndSet(false, true)) pool.execute { try { moteFrame(m, t) } catch (e: Throwable) { Log.e(TAG, "motes", e) } finally { mBusy.set(false) } }
+    }
+    private fun moteFrame(m: com.example.secretgarden.scenes.subway.QuadParticles, t: Float) {
+        if (mFresh.get()) return
         val fade = (1f - (t - (SPLAT_FADE_START - 0.6f)) / 1.6f).coerceIn(0f, 1f)
         for (i in 0 until NM) {
             val a = mr[i * 4]; val b = mr[i * 4 + 1]; val c = mr[i * 4 + 2]; val d = mr[i * 4 + 3]
-            val bu = ((t - d * 0.5f) / 2.2f).coerceIn(0f, 1f); val e = 1f - (1f - bu) * (1f - bu) * (1f - bu)
-            val ang = (a - 0.5f) * 5.2f + (0.10f + 0.12f * c) * t; val rad = 0.55f + 4.2f * c * c
-            val tx = EX + rad * (sin(ang) * -FZ + cos(ang) * FX); val tz = EZ + rad * (sin(ang) * FX + cos(ang) * FZ)
-            val ty = EY + (b - 0.45f) * (0.7f + rad * 0.5f) + 0.05f * sin(t * 0.9f + a * 30f)
-            val ox = EX + FX * 1.2f + (a - 0.5f) * 0.9f; val oy = EY - 0.05f + (b - 0.5f) * 0.45f; val oz = EZ + FZ * 1.2f
-            m.x[i] = ox + (tx - ox) * e; m.y[i] = oy + (ty - oy) * e; m.z[i] = oz + (tz - oz) * e
-            m.size[i] = 0.010f + 0.026f * d * d
+            // 亮的大颗粒沿着和小粒子相同的五圈倾斜光环流动，成形时向内收拢
+            val arm = i % 5; val shrink = 1f - 0.35f * smootherstep((t - 3f) / 4f)
+            val rad = RING_R[arm] * (1f + (c - 0.5f) * 0.10f) * shrink; val az0 = a * 6.2832f
+            val an = (0.9f + 0.35f * t) * (2.2f / (1.2f + RING_R[arm] * 0.3f)); val az = az0 - an
+            m.x[i] = EX + rad * cos(az); m.z[i] = EZ + rad * sin(az)
+            m.y[i] = EY + rad * (RING_T[arm] * sin(az0 + arm * 1.7f) + 0.05f + 0.035f * sin(4f * az0 + arm) + (b - 0.5f) * (b - 0.5f) * (if (b > 0.5f) 0.34f else -0.34f)) + 0.03f * sin(t * 0.9f + a * 30f)
+            val ends = 1f
+            m.size[i] = (0.007f + 0.022f * d * d * d * d) * (0.6f + 0.32f * RING_R[arm])
             m.r[i] = 1f; m.g[i] = 0.96f; m.b[i] = 0.82f
-            m.a[i] = (0.25f + 0.45f * b) * (0.7f + 0.3f * sin(t * 2f + d * 40f)) * fade * (t / 0.4f).coerceIn(0f, 1f)
+            m.a[i] = (0.25f + 0.45f * b) * (0.7f + 0.3f * sin(t * 2f + d * 40f)) * fade * ends * smootherstep((t - d * 1.2f) / 0.9f)
         }
-        m.upload()
+        m.prepare(); mFresh.set(true)
     }
 
     private fun compute(t: Float, sway: Float, rise: Float) {

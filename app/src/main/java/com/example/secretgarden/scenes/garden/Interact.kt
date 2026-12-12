@@ -37,7 +37,19 @@ object Interact {
     private val byCollider = HashMap<Entity, Item>()
 
     /** used by the tap detector: only our trash colliders are tap targets */
-    fun isTarget(e: Entity?): Boolean = e != null && byCollider[e]?.picked == false
+    fun isTarget(e: Entity?): Boolean = e != null && (byCollider[e]?.picked == false || (e == icon?.entity && iconItem?.picked == false))
+
+    /** 捡起一件后回调（已捡数, 总数） */
+    var onPicked: ((Int, Int) -> Unit)? = null
+    private var icon: TapIcon? = null; private var iconItem: Item? = null
+    /** 最近的一件垃圾（3 米内）上方显示"捏一下 拾起" */
+    fun tickIcon(root: Entity, dt: Float, px: Float, py: Float) {
+        val ic = icon ?: TapIcon(root, "捏一下 · 拾起", 0.26f).also { icon = it }
+        fun d(i: Item) = Geo.tf(i.collider).position.let { kotlin.math.hypot(it.x - px, it.z + py) }
+        val n = items.filter { !it.picked }.minByOrNull { d(it) }?.takeIf { d(it) < 3f }
+        if (n != null) iconItem = n
+        ic.tick(dt, n?.let { Geo.tf(it.collider).position.let { c -> Vector3(c.x, c.y + 0.42f, c.z) } }, px, -py)
+    }
 
     private fun v(a: org.json.JSONArray) = Vector3(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat())
 
@@ -97,7 +109,7 @@ object Interact {
     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
 
     fun onTap(e: Entity?) {
-        val it = e?.let { byCollider[it] } ?: return
+        val it = (if (e != null && e == icon?.entity) iconItem else e?.let { byCollider[it] }) ?: return
         pick(it, "tap")
     }
 
@@ -136,7 +148,7 @@ object Interact {
                 fc?.setScaleVector(Vector3(s, s, s)); delay(33)
             }
             fc?.setScaleVector(Vector3(1f, 1f, 1f))
-            Log.i(TAG, "FLOWER T${it.id} grown")
+            Log.i(TAG, "FLOWER T${it.id} grown"); onPicked?.invoke(items.count { x -> x.picked }, items.size)
         }
     }
 }

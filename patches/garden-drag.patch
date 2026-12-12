@@ -150,13 +150,13 @@
              // controller thumbsticks
              var lx = 0f; var ly = 0f; var rx = 0f; var btnLatch = false
              val ctl = ControllerTrackingProvider()
-@@ -183,11 +205,50 @@
+@@ -183,27 +205,116 @@
              var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
              fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
              if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
 -            var zEye = pos[2]; var lastBoatDbg = 0L
 +            val hands = HandWalk(); scope.launch { hands.start() }
-+            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw).also { content.addEntity(it.entity) } else null
++            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.TASK, 8f, WalkHint.WALK).also { content.addEntity(it.entity) } else null
 +            var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
 +            /** 原地转身（左为正，弧度）；坐船时船头一起转 */
 +            fun rotate(a: Float) { val g = atan2(-tan[0], tan[1]) + a; tan = floatArrayOf(-sin(g), cos(g)); if (Boat.riding) Boat.turnTo(tan).let { pos = floatArrayOf(it[0], it[1], it[2]) } }
@@ -164,6 +164,7 @@
 +            val swim = Swim(content, root); var edge = 0L; var edgePrev = 0L; var walked = 0f; var foot = 1f; var lastRustle = 0L
 +            fun showHint(lines: List<String>) { hint?.let { h -> content.removeEntity(h.entity) }
 +                hmd?.latestData?.hmdPose?.position?.let { hp -> hint = WalkHint(hp, headYawNow() ?: headYaw, lines).also { content.addEntity(it.entity) } } }
++            Interact.onPicked = { k, n -> showHint(listOf(if (k < n) "开出了一朵花　已拾起 $k / $n" else "花园重新焕发了生机　$n / $n", if (k < n) "继续寻找下一处暖光" else "谢谢你弯下腰，拾起了它们", if (k < n) "A flower bloomed · Look for the next warm light" else "The garden is alive again")) }
 +            fun startSwim(dx: Float, dy: Float) { swim.dive(pos[0], pos[1], pos[2] + eye, dx, dy); showHint(WalkHint.SWIM) }
 +            /** 自由移动：到边界时贴着边滑动，不会卡死；走到水边继续往前就跳下去游泳；坐船只在水面上走，遇岸贴着岸滑 */
 +            fun go(dx: Float, dy: Float, now: Long) {
@@ -199,11 +200,12 @@
              var last = SystemClock.elapsedRealtime(); var lastLog = last; var lastFrames = frames
              while (true) {
 -                delay(33)
+-                val now = SystemClock.elapsedRealtime(); val dt = (now - last) / 1000f; last = now
 +                delay(11)
-                 val now = SystemClock.elapsedRealtime(); val dt = (now - last) / 1000f; last = now
++                val now = SystemClock.elapsedRealtime(); val dt = ((now - last) / 1000f).coerceAtMost(0.06f); last = now      // 休眠或卡顿后不补走，避免瞬移
                  if (touring && s < total) {
                      s = (s + speed * dt).coerceAtMost(total)
-@@ -195,15 +256,62 @@
+                     if (s >= total) Log.i(TAG, "TOUR END (dock)")
                      val (p, t) = tourAt(s); placeEye(p, t, false); pos = p; tan = t
                  } else {
                      if (now - lastStickRead > 500) { lastStickRead = now
@@ -215,9 +217,11 @@
 +                    if (swim.active) {
 +                        val lh = hmd?.latestData?.hmdPose?.position
 +                        swim.tick(dt, lh ?: Vector3(head.x, headY, head.z), headYawNow() ?: headYaw)
-+                        pos = floatArrayOf(swim.x, swim.y, swim.eyeZ - eye); zEye = pos[2]; moved = true
++                        pos = floatArrayOf(swim.x, swim.y, swim.eyeZ - eye + (if (swim.afloat && lh != null) (headY - lh.y).coerceIn(0f, 0.3f) else 0f));      // 低头时视线也不会没入水面
++                        zEye = pos[2]; moved = true
 +                        if (!swim.active) { pos = floatArrayOf(swim.x, swim.y, WalkMap.height(swim.x, swim.y) ?: 0.1f); zEye = pos[2] }
 +                    } else swim.idle(dt)
++                    Boat.tickIcons(root, dt, pos[0], pos[1]); Interact.tickIcon(root, dt, pos[0], pos[1])
 +                    // 码头尽头 / 小船旁边：提示可以坐船或游泳，离开 4 米后再来会重新提示
 +                    if (!swim.active && !Boat.riding) {
 +                        val de = tour.last(); val dd = minOf(hypot(pos[0] - de[0], pos[1] - de[1]), hypot(pos[0] - Boat.x, pos[1] - Boat.y) - 0.6f)
@@ -247,7 +251,7 @@
 +                        } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
 +                        if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
 +                        hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
-+                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null } }
++                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null; h.then?.let { n -> showHint(n) } } }
 +                    }
 +                    hmd?.latestData?.hmdPose?.position?.y?.let { y ->      // 坐下 / 站起超过 12 cm 时视角高度跟回来，小幅点头弯腰保留
 +                        val over = (y - headY) - (y - headY).coerceIn(-0.12f, 0.12f)
@@ -269,7 +273,7 @@
                      if (abs(tr) > 0.7f && !turnLatch) {        // snap turn 30 deg (right = clockwise seen from above)
                          turnLatch = true
                          val a = Math.toRadians(if (tr > 0) -30.0 else 30.0); val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
-@@ -219,16 +327,7 @@
+@@ -219,16 +330,7 @@
                          val fx = -sin(g); val fy = cos(g)
                          val v = (if (Boat.riding) Boat.BOAT_SPEED else WALK_SPEED) * dt * minOf(1f, mag)
                          // forward (fx,fy) * stick y + right (fy,-fx) * stick x, normalised
@@ -289,7 +293,7 @@
                      // smooth the eye height (splat ground is a little noisy): ~0.15 s time constant
 --- a/app/src/main/java/com/example/secretgarden/scenes/garden/Boat.kt
 +++ b/app/src/main/java/com/example/secretgarden/scenes/garden/Boat.kt
-@@ -24,7 +24,7 @@
+@@ -24,14 +24,23 @@
  object Boat {
      private const val TAG = "GardenBoat"
      const val BOAT_SPEED = 1.8f          // m/s (walking is 0.6 m/s)
@@ -297,8 +301,34 @@
 +    const val EYE_ON_BOAT = 0.85f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
      /** seat: 0.55 m from the mast towards the bow (the sail y 5.66-6.25 stays behind the rider) */
      private const val SEAT = 0.55f
-     private const val BOARD_DIST = 2.5f
-@@ -72,7 +72,7 @@
+-    private const val BOARD_DIST = 2.5f
++    private const val BOARD_DIST = 4f
+     private const val LEAVE_DIST = 1.8f
+ 
+     private var boat: Entity? = null
+     private var collider: Entity? = null
++    private var nearIcon: TapIcon? = null; private var farIcon: TapIcon? = null
++    /** 小船上方的图标：4 米内"捏一下 上船"，更远时提示走近 */
++    fun tickIcons(root: Entity, dt: Float, px: Float, py: Float) {
++        if (!ready) return
++        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", 0.36f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", 0.36f).also { farIcon = it }
++        val d = hypot(px - x, py - y); val k = if (d > 0.1f) minOf(0.7f, d * 0.4f) / d else 0f
++        val p = Vector3(x + (px - x) * k, z + 0.82f, -(y + (py - y) * k))
++        n.tick(dt, if (!riding && d < BOARD_DIST - 0.2f) p else null, px, -py); f.tick(dt, if (!riding && d >= BOARD_DIST - 0.2f && d < 9f) p else null, px, -py)
++    }
+     private var q0: Quat = Quat.identity()
+     /** boat centre = mast (Blender x, y); yaw (rad, CCW about Blender z): the bow points along (sin(-yaw)... ) i.e.
+      *  bow direction = (-sin(yaw + PI), cos(yaw + PI)); at yaw 0 the bow is -y (south end, the mooring is north) */
+@@ -39,7 +48,7 @@
+     var riding = false; private set
+     val ready get() = boat != null
+ 
+-    fun isTarget(e: Entity?): Boolean = e != null && e == collider
++    fun isTarget(e: Entity?): Boolean = e != null && (e == collider || e == nearIcon?.entity)
+ 
+     /** call after scene_visible.usdz was added to [root] */
+     fun attach(scene: Entity, root: Entity) {
+@@ -72,7 +81,7 @@
      private fun bow(): FloatArray = floatArrayOf(kotlin.math.sin(yaw), -kotlin.math.cos(yaw))
      private fun yawFor(tan: FloatArray): Float { val l = hypot(tan[0], tan[1]).coerceAtLeast(1e-4f); return atan2(tan[0] / l, -tan[1] / l) }
      /** rider pose: x, y, ground z (eye = z + 0.9), heading x, y */
@@ -307,7 +337,7 @@
  
      /** board: the boat keeps its heading, the rider sits facing the bow. Null if too far */
      fun board(px: Float, py: Float): FloatArray? {
-@@ -91,13 +91,16 @@
+@@ -91,13 +100,16 @@
          return s
      }
  
@@ -338,7 +368,7 @@
  import com.pico.spatial.core.ecs.CollisionComponent
  import com.pico.spatial.core.ecs.Entity
  import com.pico.spatial.core.ecs.HoverEffectComponent
-@@ -30,7 +31,7 @@
+@@ -30,18 +31,29 @@
      private const val TAG = "GardenInteract"
      private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
  
@@ -347,8 +377,23 @@
                         var flower: Entity?, var picked: Boolean = false)
      private val items = ArrayList<Item>()
      private val byCollider = HashMap<Entity, Item>()
-@@ -40,8 +41,7 @@
  
+     /** used by the tap detector: only our trash colliders are tap targets */
+-    fun isTarget(e: Entity?): Boolean = e != null && byCollider[e]?.picked == false
++    fun isTarget(e: Entity?): Boolean = e != null && (byCollider[e]?.picked == false || (e == icon?.entity && iconItem?.picked == false))
+ 
++    /** 捡起一件后回调（已捡数, 总数） */
++    var onPicked: ((Int, Int) -> Unit)? = null
++    private var icon: TapIcon? = null; private var iconItem: Item? = null
++    /** 最近的一件垃圾（3 米内）上方显示"捏一下 拾起" */
++    fun tickIcon(root: Entity, dt: Float, px: Float, py: Float) {
++        val ic = icon ?: TapIcon(root, "捏一下 · 拾起", 0.26f).also { icon = it }
++        fun d(i: Item) = Geo.tf(i.collider).position.let { kotlin.math.hypot(it.x - px, it.z + py) }
++        val n = items.filter { !it.picked }.minByOrNull { d(it) }?.takeIf { d(it) < 3f }
++        if (n != null) iconItem = n
++        ic.tick(dt, n?.let { Geo.tf(it.collider).position.let { c -> Vector3(c.x, c.y + 0.42f, c.z) } }, px, -py)
++    }
++
      private fun v(a: org.json.JSONArray) = Vector3(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat())
  
 -    /** addSplat: place a splat entity at root * offset (BlockLoader keeps it placed when the root moves) */
@@ -357,7 +402,7 @@
          val js = runCatching { JSONObject(ctx.assets.open("garden/interact.json").bufferedReader().readText()) }
              .getOrElse { Log.e(TAG, "no interact.json", it); return }
          val arr = js.getJSONArray("items")
-@@ -61,17 +61,17 @@
+@@ -61,17 +73,17 @@
                  root.addChild(col)
  
                  val isSplat = o.getString("trash_kind") == "spz"
@@ -378,7 +423,7 @@
                  items.add(it); byCollider[col] = it
              }
              Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
-@@ -84,6 +84,16 @@
+@@ -84,23 +96,41 @@
          }
      }
  
@@ -395,7 +440,8 @@
      private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
  
      fun onTap(e: Entity?) {
-@@ -91,16 +101,24 @@
+-        val it = e?.let { byCollider[it] } ?: return
++        val it = (if (e != null && e == icon?.entity) iconItem else e?.let { byCollider[it] }) ?: return
          pick(it, "tap")
      }
  
@@ -421,3 +467,12 @@
                  val tc = tr.components[TransformComponent::class.java]
                  val n = 12
                  for (k in 1..n) { val s = 1f - k / n.toFloat(); val q = s + 0.001f; tc?.setScaleVector(Vector3(q, q, q)); delay(33) }
+@@ -118,7 +148,7 @@
+                 fc?.setScaleVector(Vector3(s, s, s)); delay(33)
+             }
+             fc?.setScaleVector(Vector3(1f, 1f, 1f))
+-            Log.i(TAG, "FLOWER T${it.id} grown")
++            Log.i(TAG, "FLOWER T${it.id} grown"); onPicked?.invoke(items.count { x -> x.picked }, items.size)
+         }
+     }
+ }

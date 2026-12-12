@@ -27,11 +27,20 @@ object Boat {
     const val EYE_ON_BOAT = 0.85f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
     /** seat: 0.55 m from the mast towards the bow (the sail y 5.66-6.25 stays behind the rider) */
     private const val SEAT = 0.55f
-    private const val BOARD_DIST = 2.5f
+    private const val BOARD_DIST = 4f
     private const val LEAVE_DIST = 1.8f
 
     private var boat: Entity? = null
     private var collider: Entity? = null
+    private var nearIcon: TapIcon? = null; private var farIcon: TapIcon? = null
+    /** 小船上方的图标：4 米内"捏一下 上船"，更远时提示走近 */
+    fun tickIcons(root: Entity, dt: Float, px: Float, py: Float) {
+        if (!ready) return
+        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", 0.36f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", 0.36f).also { farIcon = it }
+        val d = hypot(px - x, py - y); val k = if (d > 0.1f) minOf(0.7f, d * 0.4f) / d else 0f
+        val p = Vector3(x + (px - x) * k, z + 0.82f, -(y + (py - y) * k))
+        n.tick(dt, if (!riding && d < BOARD_DIST - 0.2f) p else null, px, -py); f.tick(dt, if (!riding && d >= BOARD_DIST - 0.2f && d < 9f) p else null, px, -py)
+    }
     private var q0: Quat = Quat.identity()
     /** boat centre = mast (Blender x, y); yaw (rad, CCW about Blender z): the bow points along (sin(-yaw)... ) i.e.
      *  bow direction = (-sin(yaw + PI), cos(yaw + PI)); at yaw 0 the bow is -y (south end, the mooring is north) */
@@ -39,7 +48,7 @@ object Boat {
     var riding = false; private set
     val ready get() = boat != null
 
-    fun isTarget(e: Entity?): Boolean = e != null && e == collider
+    fun isTarget(e: Entity?): Boolean = e != null && (e == collider || e == nearIcon?.entity)
 
     /** call after scene_visible.usdz was added to [root] */
     fun attach(scene: Entity, root: Entity) {

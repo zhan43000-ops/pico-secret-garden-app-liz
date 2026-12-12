@@ -25,7 +25,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * 游泳：从岸边 / 船上跳下 → 入水（水花、水下一瞬间变蓝变闷、气泡）→ 浮出水面，眼睛贴着水面。
+ * 游泳：从岸边 / 船上跳下 → 入水（水花、水下一瞬间变蓝变闷、气泡）→ 浮出水面，眼睛高出水面约 36 cm。
  * 每划一下给一次推力，然后在水里滑行减速，身体随划水和水波起伏；靠近岸边自动爬上岸。
  * 坐标同 BlockLoader：x / y 水平，z 高度；水面高度 [SURFACE] = 河面网格 -0.02 再压低 waterDrop。
  */
@@ -92,23 +92,23 @@ class Swim(private val content: SpatialViewContent, root: Entity) {
     /** [head]：头的真实位置（世界坐标），水花和水下罩子跟着它；[yaw]：朝向 */
     fun tick(dt: Float, head: Vector3, yaw: Float) {
         t += dt
-        val float = surface + 0.17f          // 浮在水面时眼睛的高度
+        val float = surface + FLOAT          // 浮在水面时眼睛的高度
         if (climb >= 0f) {                    // 爬上岸
             climb += dt / 1.0f; val k = Geo.smooth(climb)
             x = fx + (cx - fx) * k; y = fy + (cy - fy) * k; eyeZ = fz + (cz - fz) * Geo.smooth(climb * 1.25f)
             if (climb >= 1f) { x = cx; y = cy; stop(); Log.i(TAG, "ASHORE at x=%.2f y=%.2f".format(x, y)) }
         } else {
-            val jump = 0.55f
+            val jump = JUMP
             if (t < jump) eyeZ = z0 + 0.9f * t - (z0 + 0.9f * jump - surface) / (jump * jump) * t * t      // 跃起再落下，0.55 秒时眼睛到水面
-            else if (t < 2.6f) {
+            else if (t < 2.0f) {
                 if (!splashed) { splashed = true; SoundEngine.play("splash", 1f); SoundEngine.play("under", 0.8f, 0f, 0.15f); SoundEngine.muffle = 1f; splashBurst(head, yaw); ripple(x, y, 2.6f); ripple(x + 0.1f, y, 1.6f) }
                 val u = t - jump
-                eyeZ = if (u < 0.5f) surface - 0.42f * Geo.smooth(u / 0.5f).let { 1f - (1f - it) * (1f - it) } else lookZ(surface - 0.42f, float, (u - 0.6f) / 1.1f)
-                if (u < 1.2f && rnd.nextFloat() < dt * 34f) bubble(head, yaw)
-                if (!surfaced && u > 1.25f) { surfaced = true; SoundEngine.muffle = 0f; SoundEngine.play("climb", 0.5f); ripple(x, y, 1.2f); Log.i(TAG, "SURFACE at x=%.2f y=%.2f".format(x, y)) }
+                eyeZ = if (u < 0.35f) surface - 0.2f * Geo.smooth(u / 0.35f).let { 1f - (1f - it) * (1f - it) } else lookZ(surface - 0.2f, float, (u - 0.38f) / 0.8f)
+                if (u < 0.8f && rnd.nextFloat() < dt * 34f) bubble(head, yaw)
+                if (!surfaced && u > 0.75f) { surfaced = true; SoundEngine.muffle = 0f; SoundEngine.play("climb", 0.5f); ripple(x, y, 1.2f); Log.i(TAG, "SURFACE at x=%.2f y=%.2f".format(x, y)) }
             } else {
-                surge *= exp(-dt * 2.6f); val sp = hypot(vx, vy)
-                eyeZ += (float + 0.018f * sin(t * 1.7f) + 0.010f * sin(t * 2.9f) + 0.045f * surge - 0.02f * sp - eyeZ) * (dt * 5f).coerceAtMost(1f)
+                surge *= exp(-dt * 2.6f)
+                eyeZ += (float + 0.012f * sin(t * 1.7f) + 0.006f * sin(t * 2.9f) + 0.04f * surge - eyeZ) * (dt * 5f).coerceAtMost(1f)
             }
             val drag = exp(-dt * (if (surfaced) 0.95f else 1.3f)); vx *= drag; vy *= drag
             move(vx * dt, vy * dt)
@@ -117,7 +117,7 @@ class Swim(private val content: SpatialViewContent, root: Entity) {
         if (pendingSpray != 0) { val s = pendingSpray; pendingSpray = 0
             val rx = cos(yaw); val rz = -sin(yaw); val ax = -sin(yaw); val az = -cos(yaw)
             repeat(14) { val o = -s * (0.16f + rnd.nextFloat() * 0.16f); val f = 0.42f + rnd.nextFloat() * 0.2f
-                emit(head.x + rx * o + ax * f, head.y - 0.17f, head.z + rz * o + az * f, rx * o * 1.5f + ax * rnd.nextFloat() * 0.7f, 0.5f + rnd.nextFloat() * 0.7f, rz * o * 1.5f + az * rnd.nextFloat() * 0.7f, 0.006f + rnd.nextFloat() * 0.010f, 0.6f, false) } }
+                emit(head.x + rx * o + ax * f, head.y - FLOAT, head.z + rz * o + az * f, rx * o * 1.5f + ax * rnd.nextFloat() * 0.7f, 0.5f + rnd.nextFloat() * 0.7f, rz * o * 1.5f + az * rnd.nextFloat() * 0.7f, 0.006f + rnd.nextFloat() * 0.010f, 0.6f, false) } }
         effects(dt, head)
     }
 
@@ -163,14 +163,19 @@ class Swim(private val content: SpatialViewContent, root: Entity) {
             if (k >= 1f) { rings.a[i] = 0f; continue }
             any = true; rings.size[i] = 0.12f + 2f * rMax[i] * (1f - (1f - k) * (1f - k)); rings.a[i] = 0.42f * (1f - k) * (1f - k); rings.r[i] = 0.85f; rings.g[i] = 0.97f; rings.b[i] = 0.95f
         }
-        val under = active && climb < 0f && eyeZ < surface + 0.02f
+        val under = active && climb < 0f && eyeZ < surface - 0.01f
         veilA += ((if (under) 0.62f else 0f) - veilA) * (dt * (if (under) 14f else 6f)).coerceAtMost(1f)
         if (veilA > 0.01f && head != null) { veil.enabled = true; Geo.tf(veil).setPosition(head); veilMat.setOpacity(veilA) } else veil.enabled = false
         if (any || alive) { drops.setVisible(any); rings.setVisible(any); drops.upload(); rings.upload() }
         alive = any
     }
 
+    /** 已经浮在水面上（不在入水、上岸过程中） */
+    val afloat get() = active && surfaced && climb < 0f
+
     private companion object {
+        const val FLOAT = 0.36f      // 浮在水面时眼睛离水面的高度（浮力）
+        const val JUMP = 0.55f
         const val TAG = "GardenSwim"
         fun dot(): Bitmap = tex { d, _ -> Geo.smooth((1f - d) / 0.45f) }
         /** 两圈细波纹 */

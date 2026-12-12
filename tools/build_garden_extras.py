@@ -36,10 +36,16 @@ gate = np.arange(n) < len(GP); edge = np.zeros(n, bool); edge[:len(GP)] = ed
 C[edge] = C[edge] * 1.35 + .22; C = np.clip(C, 0, 1)
 # 散开：鸟门粒子只在自己附近散开（成形过程始终看得出造型）；其余向前后纵深拉开
 v = P - eye; u = v / np.maximum(d, 1e-3)[:, None]
-r = np.clip(d * rng.uniform(.35, 2.3, n), .7, 16); u2 = u * .55 + rng.normal(0, 1, (n, 3)) * [.5, .42, .5] + [0, .12, 0]; u2 /= np.linalg.norm(u2, axis=1)[:, None]
-wide = eye + u2 * r[:, None]
+# 旋转的粒子：五圈倾斜角度各不相同的光环绕着观者（内圈近、外圈远），环上疏密不均像流动的丝带，再加一些细尘
+arm = rng.integers(0, 5, n); rad0 = np.array([1.5, 2.2, 3.1, 4.3, 5.8])[arm]; tilt = np.array([.30, -.24, .42, -.36, .22])[arm]
+az = rng.random(n) * 2 * np.pi; az += .10 * np.sin(2 * az + arm * 1.9)
+off = rng.normal(0, 1, n); r = rad0 * (1 + .05 * rng.normal(0, 1, n) + .03 * off)
+h = r * (tilt * np.sin(az + arm * 1.7) + .05 + .035 * np.sin(4 * az + arm) + .022 * off * (1 + .25 * np.sin(3 * az + arm)))
+dust = rng.random(n) < .16; r = np.where(dust, .9 + 7 * rng.random(n), r); az = np.where(dust, rng.random(n) * 2 * np.pi, az); h = np.where(dust, rng.normal(.2, .3 + .30 * r), h)
+wide = np.c_[eye[0] + r * np.cos(az), eye[1] + h, eye[2] + r * np.sin(az)]
 near = eye + v * rng.uniform(.85, 1.25, n)[:, None] + rng.normal(0, 1, (n, 3)) * np.clip(d * .045, .05, .4)[:, None]
-start = np.where((gate & (rng.random(n) < .65))[:, None], near, wide)
+stone = (P[:, 1] < .45) & (d < 6.5)          # 门前的石头粒子很密，多数参与旋转，避免聚成一团亮斑
+start = np.where((gate & (rng.random(n) < np.where(stone, .10, .55)))[:, None], near, wide)
 start[:, 1] = np.where(start[:, 1] < -.6, -.6 + rng.random(n) ** 2 * 2, start[:, 1])
 # 先描出鸟门轮廓，再由近到远填满，最后是周围和小径
 k = np.clip(d, 1, 16) / 16; delay = np.where(edge, .10 * k, np.where(gate, .12 + .30 * k, .25 + .33 * k)) + rng.random(n) * .05
