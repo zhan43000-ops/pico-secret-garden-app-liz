@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 场景导演：在同一个 Stage / SpatialView 里挂载、卸载各场景的根实体。
@@ -70,8 +71,21 @@ object SceneDirector {
     var shift = Vector3(0f, 0f, 0f)
         private set
 
+    private fun exportIcons() {
+        val tap = com.example.secretgarden.scenes.garden.TapIcon; val w = com.example.secretgarden.scenes.garden.WalkHint
+        Glass.export(app, mapOf(
+            "tap_board" to tap.bitmap("捏一下 · 上船", Glass.Icon.BOAT), "tap_boat_far" to tap.bitmap("走近后可上船", Glass.Icon.BOAT),
+            "tap_vortex" to tap.bitmap("捏一下 · 回秘密花园", Glass.Icon.FLOWER), "tap_train" to tap.bitmap("捏一下 · 回到地铁", Glass.Icon.TRAIN),
+            "tap_room" to tap.bitmap("捏一下 · 回到房间", Glass.Icon.ROOM), "tap_stay" to tap.bitmap("摊开手掌 · 再逛逛", Glass.Icon.PALM),
+            "label_searching" to com.example.secretgarden.scenes.subway.handLabel("左手 识别中"), "label_aligning" to com.example.secretgarden.scenes.subway.handLabel("右手 对齐中 60%"), "label_done" to com.example.secretgarden.scenes.subway.handLabel("右手 ✓已对齐"),
+            "card_garden" to com.example.secretgarden.scenes.garden.welcome(w.WELCOME), "card_chapter2" to com.example.secretgarden.scenes.garden.welcome(RealityScene.INTRO),
+            "card_again" to com.example.secretgarden.scenes.garden.short(w.AGAIN), "card_dock" to com.example.secretgarden.scenes.garden.short(w.DOCK), "card_swim" to com.example.secretgarden.scenes.garden.short(w.SWIM), "card_boat" to com.example.secretgarden.scenes.garden.short(w.BOAT),
+            "popup_return" to ReturnPopup.popup(false), "popup_room" to ReturnPopup.popup(true)))
+    }
+
     suspend fun start(ctx: Context, c: SpatialViewContent) {
         app = ctx; content = c; cfg = SceneConfig.load(ctx)
+        if (debugFile("icons") != null) withContext(Dispatchers.Default) { exportIcons() }
         ParticleIntro.ASSEMBLE = cfg.f("intro", "assemble", ParticleIntro.ASSEMBLE)
         ParticleIntro.WINDOW = cfg.f("intro", "window", ParticleIntro.WINDOW)
         ParticleIntro.SPLAT_FADE_START = cfg.f("intro", "splatFadeStart", ParticleIntro.SPLAT_FADE_START)

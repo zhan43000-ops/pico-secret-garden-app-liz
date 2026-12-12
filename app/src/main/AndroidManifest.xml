@@ -44,6 +44,11 @@
                 android:name="pico.spatial.stage.style"
                 android:value="1" />
 
+            <!-- 真实上肢：1 = 始终显示（地铁、花园里也能看到自己的手），0 = 跟随系统，2 = 隐藏 -->
+            <meta-data
+                android:name="pico.spatial.stage.upperlimb"
+                android:value="1" />
+
             <!-- The immersion of a Progressive Stage at launch, only works when stage style is Progressive, range [0, 100], default value is 50 -->
             <meta-data
                 android:name="pico.spatial.stage.immersion"

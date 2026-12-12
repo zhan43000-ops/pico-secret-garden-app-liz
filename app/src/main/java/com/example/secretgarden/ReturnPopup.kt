@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import com.example.secretgarden.audio.SoundEngine
 import com.example.secretgarden.scenes.garden.TapIcon
 import com.example.secretgarden.scenes.subway.Geo
@@ -49,7 +48,21 @@ internal class HeadPose {
 
 /** 垃圾全部捡完后的弹窗：面向用户浮在眼前约 1 m，转身走开时会慢慢跟过来 */
 internal class ReturnPopup(private val content: SpatialViewContent, private val toRoom: Boolean, private val palmUp: () -> Float, private val onReturn: () -> Unit, private val onStay: () -> Unit) {
-    private companion object { const val W = 1200; const val H = 790; const val WM = 0.66f; const val DIST = 1.1f; const val STAY_S = 0.8f; const val HOLD = 1.1f }
+    companion object {
+        private val RET get() = RectF(220f, 386f, 620f, 786f)
+        private val STAY get() = RectF(720f, 440f, 1028f, 748f)
+        /** 弹窗画面：上面一块文字牌，下面两个圆形图标 */
+        fun popup(toRoom: Boolean): Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { b ->
+            val c = Canvas(b); Glass.panel(c, RectF(20f, 16f, W - 20f, 340f), 110f, 18f)
+            fun line(s: String, y: Float, p: Paint) = c.drawText(s, W / 2f, y, p)
+            line(if (toRoom) "想回到自己的房间吗" else "花园重新焕发了生机", 122f, Glass.text(68f, true))
+            line(if (toRoom) "漩涡还开着，房间里的花也在等你" else "被遗落的东西都已拾起，列车正在等你回去", 208f, Glass.text(48f))
+            line(if (toRoom) "Your own flowers are waiting in your room" else "The garden is alive again · Your train is waiting", 284f, Glass.text(35f, color = Glass.INK2))
+            c.save(); c.translate(RET.left, RET.top); c.scale(400f / TapIcon.N, 400f / TapIcon.N); TapIcon.draw(c, if (toRoom) "捏一下 · 回到房间" else "捏一下 · 回到地铁", if (toRoom) Glass.Icon.ROOM else Glass.Icon.TRAIN); c.restore()
+            c.save(); c.translate(STAY.left, STAY.top); c.scale(STAY_S, STAY_S); TapIcon.draw(c, "摊开手掌 · 再逛逛", Glass.Icon.PALM); c.restore()
+        }
+        const val W = 1200; const val H = 790; const val WM = 0.66f; const val DIST = 1.1f; const val STAY_S = 0.8f; const val HOLD = 1.1f }
+
     private val head = HeadPose()
     private val root = Entity().also { it.setName("return_popup") }
     private val mat: UnlitMaterial
@@ -58,12 +71,10 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
     private var t = 0f; private var placed = false; private var chosen = false
     private var yaw = 0f; private var pos = Vector3(0f, 1.4f, 0f); private var following = false
 
-    private val RET get() = RectF(220f, 386f, 620f, 786f)
-    private val STAY get() = RectF(720f, 440f, 1028f, 748f)
     private val ringMat = Geo.textured(Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).also { b -> val c = Canvas(b)
-        c.drawCircle(128f, 128f, 124f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFE2A0 })
-        c.drawCircle(128f, 128f, 120f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFE2A0.toInt(); style = Paint.Style.STROKE; strokeWidth = 8f }) }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
-    private val ring = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), 252f * STAY_S * WM / W, 252f * STAY_S * WM / W), ringMat)
+        c.drawCircle(128f, 128f, 124f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FFFFFF })
+        c.drawCircle(128f, 128f, 120f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; style = Paint.Style.STROKE; strokeWidth = 5f }) }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
+    private val ring = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), 232f * STAY_S * WM / W, 232f * STAY_S * WM / W), ringMat)
     private var wait = true       // 弹窗出现时手掌正好摊着不算，先放下再摊开
 
     init {
@@ -72,7 +83,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         root.addChild(panel)
         button("popup_return", RET)
         // "再逛逛"不是按钮：手掌摊开朝上停住，图标后面的光盘慢慢长满就算选中
-        Geo.pose(ring, Vector3((STAY.centerX() - W / 2f) * px, -(STAY.top + 144f * STAY_S - H / 2f) * px, 0.002f), s = 0.001f)
+        Geo.pose(ring, Vector3((STAY.centerX() - W / 2f) * px, -(STAY.top + 138f * STAY_S - H / 2f) * px, 0.002f), s = 0.001f)
         root.addChild(ring); val g = DrawOrderGroup.create(); Geo.drawOrder(panel, g, 100); Geo.drawOrder(ring, g, 101)
         origin = root.convertPositionFrom(Vector3(0f, 0f, 0f), null)
         Geo.pose(root, Vector3(0f, -50f, 0f))
@@ -87,18 +98,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         root.addChild(e)
     }
 
-    /** 样式和花园里的提示牌、"捏一下 · 拾起"图标一致 */
-    private fun draw(): Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { b ->
-        val c = Canvas(b); val song = Typeface.create("serif", Typeface.NORMAL)
-        c.drawRoundRect(RectF(0f, 0f, W.toFloat(), 350f), 90f, 90f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xC7122016.toInt() })
-        fun line(s: String, y: Float, size: Float, alpha: Int = 255) = c.drawText(s, W / 2f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = -1; this.alpha = alpha; typeface = song; textSize = size; textAlign = Paint.Align.CENTER })
-        line(if (toRoom) "想回到自己的房间吗" else "花园重新焕发了生机", 112f, 72f)
-        line(if (toRoom) "漩涡还开着，房间里的花也在等你" else "被遗落的东西都已拾起，列车正在等你回去", 204f, 52f)
-        line(if (toRoom) "Your own flowers are waiting in your room" else "The garden is alive again · Your train is waiting", 288f, 38f, 215)
-        c.save(); c.translate(RET.left, RET.top); c.scale(400f / TapIcon.N, 400f / TapIcon.N); TapIcon.draw(c, if (toRoom) "捏一下 · 回到房间" else "捏一下 · 回到地铁"); c.restore()
-        c.save(); c.translate(STAY.left, STAY.top); c.scale(STAY_S, STAY_S); TapIcon.draw(c, "摊开手掌 · 再逛逛", TapIcon.PALM); c.restore()
-    }
+    private fun draw(): Bitmap = popup(toRoom)
 
     fun tick(dt0: Float) {
         val dt = dt0.coerceIn(0f, 0.05f)

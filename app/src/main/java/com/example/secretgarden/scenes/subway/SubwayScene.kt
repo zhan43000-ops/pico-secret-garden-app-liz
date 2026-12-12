@@ -307,7 +307,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         step("pano")
         if (day) {
             light = DayLight(ctx) { x, y -> add(eye, mul(curve(X0 + x / 4096f * (X1 - X0), Y0 + y / 1700f * (Y1 - Y0), k), 0.992f)) }.also { carriage.addChild(it.entity) }
-            step("light"); bouquet = HeldBouquet(false)
+            step("light"); bouquet = HeldBouquet(true)
             step("light+bouquet")
         } else {
         refl = ReflectionHead(ctx, eye) { rx, ry -> curve(rx, ry, k) }.also { carriage.addChild(it.entity) }
@@ -354,7 +354,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
 
     /** 白天窗外：天空和树林各是一个绕着乘客的圆筒，转动就是景色后退；挂在 carriage 下随车厢一起放大 */
     private fun buildOutside() {
-        fun ring(asset: String, mode: BlendingMode, r: Float, lo: Float, hi: Float): Entity {
+        fun ring(asset: String, mode: BlendingMode, r: Float, lo: Float, hi: Float, skirt: Boolean = false): Entity {
             val m = Geo.textured(Geo.bitmapStraight(ctx, asset), mode); outsideMats += m
             val e = Entity(); val seg = 24; val parts = 4              // 一圈 4 段，贴图左右相接
             for (s in 0 until parts) {
@@ -364,18 +364,26 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
                     pos += Vector3(r * sin(a), r * (if (j == 0) hi else lo), -r * cos(a)); uv += Vector2(i / seg.toFloat(), 1f - j)
                 }
                 e.addChild(ModelEntity(Geo.grid(pos, uv, seg, 1, "outside"), m))
+                if (!skirt) continue
+                // 树脚以下用贴图底部上下镜像接着铺，站起来往下看也不会露出天空
+                val p2 = ArrayList<Vector3>(); val u2 = ArrayList<Vector2>()
+                for (j in 0..1) for (i in 0..seg) { val q = pos[seg + 1 + i]; p2 += Vector3(q.x, if (j == 0) q.y else r * (lo - 0.5f), q.z); u2 += Vector2(i / seg.toFloat(), j * 0.5f) }
+                e.addChild(ModelEntity(Geo.grid(p2, u2, seg, 1, "outside"), m))
             }
             Geo.pose(e, eye); carriage.addChild(e); return e
         }
         skyRing = ring("subway/day_sky.jpg", BlendingMode.OPAQUE, 7.5f, -0.35f, 0.85f)
-        treeRing = ring("subway/day_trees.png", BlendingMode.TRANSPARENT, 5.5f, -0.26f, 0.46f)
+        treeRing = ring("subway/day_trees.png", BlendingMode.TRANSPARENT, 5.5f, -0.26f, 0.46f, skirt = true)
     }
 
     private fun tickDay(dt: Float) {
         skyRing?.let { Geo.tf(it).setQuaternion(Quat(Vector3(0f, 1f, 0f), Math.toRadians(((time * skySpeed) % 360f).toDouble()).toFloat())) }
         treeRing?.let { Geo.tf(it).setQuaternion(Quat(Vector3(0f, 1f, 0f), Math.toRadians(((time * treeSpeed) % 360f).toDouble()).toFloat())) }
         light?.tick(time * treeSpeed * 9f, (0.94f + 0.06f * sin(time * 0.8f)) * (1f - 0.45f * holo.dim))
-        bouquet?.let { b -> if (b.formed) b.tick(dt, time, handFrame(), eye, 0f) }
+        bouquet?.let { b -> if (b.formed) {
+            b.tick(dt, time, handFrame(), eye, 0f)
+            // 第二章文字出现后，手举到眼前时花束变淡，不挡字
+            Geo.opacity(b.entity, 1f - 0.7f * holo.dim * Geo.smooth((b.top.y - (eye.y - 0.30f)) / 0.14f)) } }
     }
 
     /** 绘本：book 实体原点在书脊；右页绕书脊（u 轴）从合上（-π，封面朝上）翻到摊开（0）。 */
@@ -457,8 +465,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         overlay.addChild(lids)
         // 提示条（第二章未开启等）
         hintMat = Geo.textured(Bitmap.createBitmap(1024, 96, Bitmap.Config.ARGB_8888).also { b ->
-            Canvas(b).drawText(if (day) "第二章 场景制作中  ·  敬请期待" else "第二章 尚未开启  ·  敬请期待", 512f, 62f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFE6F0E2.toInt(); textSize = 44f; textAlign = Paint.Align.CENTER; setShadowLayer(10f, 0f, 0f, 0xCC000000.toInt()) })
+            val c = Canvas(b); com.example.secretgarden.Glass.panel(c, android.graphics.RectF(150f, 10f, 874f, 84f), 37f, 8f, 2.5f)
+            c.drawText(if (day) "第二章 场景制作中  ·  敬请期待" else "第二章 尚未开启  ·  敬请期待", 512f, 61f, com.example.secretgarden.Glass.text(40f, true))
         }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
         hint = ModelEntity(Geo.rect(add(eye, Vector3(0f, -0.52f, -0.75f)), 0.42f, 0.04f), hintMat)
         overlay.addChild(hint)
@@ -668,6 +676,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             Log.i(TAG, "hands shown at t=$time tracker=${handTracker != null}")
         }
         if (SceneDirector.autoplay && !autoSimDone && hands.state == HandGuide.State.WAIT && freeT > handsDelay + 2.5f) { autoSimDone = true; hands.simulate() }
+        // 手刚被追踪丢时 hmd 也可能为空：沿用上一次头部位置
+        lastHead?.let { h -> runCatching { hands.follow(dt, root.convertPositionFrom(h, null), wrap(lastYaw - sceneYaw)) } }
         hands.tick(dt, time, palm(true), palm(false))
         }
 

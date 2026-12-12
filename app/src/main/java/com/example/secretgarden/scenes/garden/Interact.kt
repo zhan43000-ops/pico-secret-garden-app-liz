@@ -40,7 +40,7 @@ object Interact {
     private var job: kotlinx.coroutines.Job? = null
 
     /** 离开花园：停掉调试轮询，清空状态（实体随花园根实体一起销毁） */
-    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; }
+    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; glow = null }
 
     private val items = ArrayList<Item>()
     private var total = 0
@@ -86,7 +86,7 @@ object Interact {
                     e.components[TransformComponent::class.java]?.apply { setPosition(v(o.getJSONArray("flower_pivot"))); setScaleVector(Vector3(0.001f, 0.001f, 0.001f)) }
                     e.enabled = false; root.addChild(e)
                 }
-                val it = Item(id, o.getInt("order"), col, trash, beacon(root, v(o.getJSONArray("trash_pivot"))), flower)
+                val it = Item(id, o.getInt("order"), col, trash, beacon(root, v(o.getJSONArray("trash_pivot")), o.getJSONArray("collider_size").let { maxOf(it.getDouble(0), it.getDouble(2)) < 0.7 }), flower)
                 if (revisit) { it.picked = true; it.done = true; it.beacon.enabled = false; col.components.remove(InteractableComponent::class.java); flower?.let { e -> Geo.tf(e).setScaleVector(Vector3(1f, 1f, 1f)); e.enabled = true } }
                 items.add(it); byCollider[col] = it
             }
@@ -100,15 +100,22 @@ object Interact {
         }
     }
 
-    /** 垃圾上方的一小团暖光，远远就能看到该去哪里捡 */
-    private fun beacon(root: Entity, p: Vector3): Entity {
-        val e = Entity(); Geo.pose(e, Vector3(p.x, p.y + 0.45f, p.z)); root.addChild(e)
-        for ((r, a) in listOf(0.010f to 0.5f, 0.018f to 0.2f, 0.030f to 0.09f, 0.048f to 0.04f, 0.070f to 0.02f)) {     // 多层叠出柔和光晕
-            val m = Geo.additive(com.pico.spatial.core.math.Color4(1f, 0.8f, 0.42f, 1f), a)
-            val s = Entity(); s.components[com.pico.spatial.core.ecs.ModelComponent::class.java] = com.pico.spatial.core.ecs.ModelComponent(com.pico.spatial.core.ecs.resource.MeshResource.createSphere(r), m); e.addChild(s)
-        }
-        return e
+    /** 垃圾上方的一小团暖光，远远就能看到该去哪里捡；[small]：小件混在植物里容易漏看，光更大更亮 */
+    private fun beacon(root: Entity, p: Vector3, small: Boolean): Entity {
+        val w = if (small) 0.34f else 0.22f
+        val e = com.pico.spatial.core.ecs.ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), w, w), glow ?: Geo.textured(glowBitmap(), com.pico.spatial.core.ecs.resource.BlendingMode.ADD).also { glow = it })
+        Geo.pose(e, Vector3(p.x, p.y + 0.45f, p.z)); root.addChild(e); return e
     }
+    private var glow: com.pico.spatial.core.ecs.resource.UnlitMaterial? = null
+    private fun glowBitmap(): android.graphics.Bitmap { val n = 128; val px = IntArray(n * n) { i ->
+        val d = kotlin.math.hypot((i % n - 63.5f) / 64f, (i / n - 63.5f) / 64f); val f = Geo.smooth(1f - d)          // 加法混合：颜色已乘亮度，边缘为纯黑
+        val a = (0.42f * kotlin.math.exp(-d * d * 7f) + 0.95f * kotlin.math.exp(-d * d * 90f)) * f
+        android.graphics.Color.rgb((255 * a).toInt().coerceAtMost(255), (214 * a).toInt().coerceAtMost(255), (128 * a).toInt().coerceAtMost(255)) }
+        return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888) }
+
+    /** 光晕始终正对用户，轻轻呼吸；(px, py) 为用户在花园里的位置 */
+    fun tickGlow(time: Float, px: Float, py: Float) { for (it in items) if (it.beacon.enabled) { val q = Geo.tf(it.beacon).position
+        Geo.pose(it.beacon, q, com.pico.spatial.core.math.Quat(Vector3(0f, 1f, 0f), kotlin.math.atan2(px - q.x, -py - q.z)), 1f + 0.10f * kotlin.math.sin(time * 1.8f + it.id)) } }
 
     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
 

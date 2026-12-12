@@ -262,7 +262,7 @@
 +                        zEye = pos[2]; moved = true
 +                        if (!swim.active) { pos = floatArrayOf(swim.x, swim.y, WalkMap.height(swim.x, swim.y) ?: 0.1f); zEye = pos[2] }
 +                    } else swim.idle(dt)
-+                    Boat.tickIcons(root, dt, pos[0], pos[1])
++                    Boat.tickIcons(root, dt, pos[0], pos[1]); Interact.tickGlow(android.os.SystemClock.uptimeMillis() % 1000000 / 1000f, pos[0], pos[1])
 +                    // 码头尽头 / 小船旁边：提示可以坐船或游泳，离开 4 米后再来会重新提示
 +                    if (!swim.active && !Boat.riding) {
 +                        val de = tour.last(); val dd = minOf(hypot(pos[0] - de[0], pos[1] - de[1]), hypot(pos[0] - Boat.x, pos[1] - Boat.y) - 0.6f)
@@ -354,7 +354,7 @@
 +    /** 小船上方的图标：4 米内"捏一下 上船"，更远时提示走近 */
 +    fun tickIcons(root: Entity, dt: Float, px: Float, py: Float) {
 +        if (!ready) return
-+        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", 0.36f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", 0.36f).also { farIcon = it }
++        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", com.example.secretgarden.Glass.Icon.BOAT, 0.36f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", com.example.secretgarden.Glass.Icon.BOAT, 0.36f).also { farIcon = it }
 +        val d = hypot(px - x, py - y); val k = if (d > 0.1f) minOf(0.7f, d * 0.4f) / d else 0f
 +        val p = Vector3(x + (px - x) * k, z + 0.82f, -(y + (py - y) * k))
 +        n.tick(dt, if (!riding && d < BOARD_DIST - 0.2f) p else null, px, -py); f.tick(dt, if (!riding && d >= BOARD_DIST - 0.2f && d < 9f) p else null, px, -py)
@@ -430,7 +430,7 @@
 +    private var job: kotlinx.coroutines.Job? = null
 +
 +    /** 离开花园：停掉调试轮询，清空状态（实体随花园根实体一起销毁） */
-+    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; }
++    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; glow = null }
 +
      private val items = ArrayList<Item>()
 +    private var total = 0
@@ -475,12 +475,12 @@
                      e.enabled = false; root.addChild(e)
                  }
 -                val it = Item(id, o.getInt("order"), col, trash, isSplat, flower)
-+                val it = Item(id, o.getInt("order"), col, trash, beacon(root, v(o.getJSONArray("trash_pivot"))), flower)
++                val it = Item(id, o.getInt("order"), col, trash, beacon(root, v(o.getJSONArray("trash_pivot")), o.getJSONArray("collider_size").let { maxOf(it.getDouble(0), it.getDouble(2)) < 0.7 }), flower)
 +                if (revisit) { it.picked = true; it.done = true; it.beacon.enabled = false; col.components.remove(InteractableComponent::class.java); flower?.let { e -> Geo.tf(e).setScaleVector(Vector3(1f, 1f, 1f)); e.enabled = true } }
                  items.add(it); byCollider[col] = it
              }
              Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
-@@ -79,11 +95,21 @@
+@@ -79,11 +95,28 @@
              while (true) {        // debug hook: simulated tap
                  delay(500)
                  val f = java.io.File(ext, "pick")
@@ -490,20 +490,27 @@
          }
      }
  
-+    /** 垃圾上方的一小团暖光，远远就能看到该去哪里捡 */
-+    private fun beacon(root: Entity, p: Vector3): Entity {
-+        val e = Entity(); Geo.pose(e, Vector3(p.x, p.y + 0.45f, p.z)); root.addChild(e)
-+        for ((r, a) in listOf(0.010f to 0.5f, 0.018f to 0.2f, 0.030f to 0.09f, 0.048f to 0.04f, 0.070f to 0.02f)) {     // 多层叠出柔和光晕
-+            val m = Geo.additive(com.pico.spatial.core.math.Color4(1f, 0.8f, 0.42f, 1f), a)
-+            val s = Entity(); s.components[com.pico.spatial.core.ecs.ModelComponent::class.java] = com.pico.spatial.core.ecs.ModelComponent(com.pico.spatial.core.ecs.resource.MeshResource.createSphere(r), m); e.addChild(s)
-+        }
-+        return e
++    /** 垃圾上方的一小团暖光，远远就能看到该去哪里捡；[small]：小件混在植物里容易漏看，光更大更亮 */
++    private fun beacon(root: Entity, p: Vector3, small: Boolean): Entity {
++        val w = if (small) 0.34f else 0.22f
++        val e = com.pico.spatial.core.ecs.ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), w, w), glow ?: Geo.textured(glowBitmap(), com.pico.spatial.core.ecs.resource.BlendingMode.ADD).also { glow = it })
++        Geo.pose(e, Vector3(p.x, p.y + 0.45f, p.z)); root.addChild(e); return e
 +    }
++    private var glow: com.pico.spatial.core.ecs.resource.UnlitMaterial? = null
++    private fun glowBitmap(): android.graphics.Bitmap { val n = 128; val px = IntArray(n * n) { i ->
++        val d = kotlin.math.hypot((i % n - 63.5f) / 64f, (i / n - 63.5f) / 64f); val f = Geo.smooth(1f - d)          // 加法混合：颜色已乘亮度，边缘为纯黑
++        val a = (0.42f * kotlin.math.exp(-d * d * 7f) + 0.95f * kotlin.math.exp(-d * d * 90f)) * f
++        android.graphics.Color.rgb((255 * a).toInt().coerceAtMost(255), (214 * a).toInt().coerceAtMost(255), (128 * a).toInt().coerceAtMost(255)) }
++        return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888) }
++
++    /** 光晕始终正对用户，轻轻呼吸；(px, py) 为用户在花园里的位置 */
++    fun tickGlow(time: Float, px: Float, py: Float) { for (it in items) if (it.beacon.enabled) { val q = Geo.tf(it.beacon).position
++        Geo.pose(it.beacon, q, com.pico.spatial.core.math.Quat(Vector3(0f, 1f, 0f), kotlin.math.atan2(px - q.x, -py - q.z)), 1f + 0.10f * kotlin.math.sin(time * 1.8f + it.id)) } }
 +
      private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
  
      fun onTap(e: Entity?) {
-@@ -91,23 +117,31 @@
+@@ -91,23 +124,31 @@
          pick(it, "tap")
      }
  
@@ -537,7 +544,7 @@
              fl.enabled = true
              val fc = fl.components[TransformComponent::class.java]
              val n = 48
-@@ -118,7 +152,14 @@
+@@ -118,7 +159,14 @@
                  fc?.setScaleVector(Vector3(s, s, s)); delay(33)
              }
              fc?.setScaleVector(Vector3(1f, 1f, 1f))

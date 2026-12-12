@@ -3,7 +3,7 @@
   "subway": {
     "eyeY": 1.25,
     "panoScale": 1.8,
-    "handsDistance": 0.36,
+    "handsDistance": 0.32,
     "nearDrop": 0.07,
     "carriageDrop": 0.45,
     "headLimitX": 0.25,
@@ -44,7 +44,7 @@
     "carriageDrop": 0.38,
     "carriageBack": 0.9,
     "handsDelay": 1.5,
-    "handsDistance": 0.48,
+    "handsDistance": 0.36,
     "bookDelay": 7.0,
     "treeSpeed": 9.0,
     "skySpeed": 0.4,

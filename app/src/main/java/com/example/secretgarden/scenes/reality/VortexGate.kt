@@ -35,7 +35,7 @@ internal class VortexGate(ctx: Context, parent: Entity, val at: Vector3) {
     private val spins = ArrayList<Pair<Entity, Float>>(); private val mats = ArrayList<com.pico.spatial.core.ecs.resource.UnlitMaterial>()
     private val view: com.pico.spatial.core.ecs.resource.UnlitMaterial
     private val dots: QuadParticles; private val rnd = Random(3); private val q = FloatArray(DOTS * 4) { rnd.nextFloat() }
-    private val icon = TapIcon(parent, "捏一下 · 回秘密花园", .17f)
+    private val icon = TapIcon(parent, "捏一下 · 回秘密花园", com.example.secretgarden.Glass.Icon.FLOWER, .17f)
     private var t = 0f; private var open = 0f
     var near = false; private set
     var dist = 9f; private set

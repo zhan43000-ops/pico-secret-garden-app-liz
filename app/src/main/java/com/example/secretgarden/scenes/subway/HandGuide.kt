@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
+import com.example.secretgarden.Glass
 import com.example.secretgarden.scenes.subway.Geo.add
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
@@ -28,8 +28,8 @@ import kotlin.random.Random
 
 /**
  * 双手引导（网页版 HANDS 段的原生重做）：
- * 视线正前方 46 cm、略低 9 cm 出现手绘双手 + 动作捕捉风格骨架（21 个关节点、骨骼线、指尖方框、角框、扫描线）。
- * 真实双手（SDK 手部追踪的掌心）靠近画中手心 11 cm 内并保持约 1 s 即对齐；
+ * 身前约 35 cm、略低于视线处出现（跟着头走，手靠近后停住）手绘双手 + 动作捕捉风格骨架（21 个关节点、骨骼线、指尖方框、角框、扫描线）。
+ * 真实双手（SDK 手部追踪的掌心）靠近画中手心约 19 cm 内并保持约 0.8 s 即对齐，久未对齐会自动放宽；
  * 模拟器上轻触任意一只手（或 autoplay）模拟对齐。
  * 对齐后锁定确认 [lockDur] 秒（暖色、角框收拢、指尖方框闪光、"✓ 已对齐"），随后手绘手拆成方块碎片从指尖开始飘散。
  */
@@ -47,7 +47,7 @@ internal class HandGuide(
     companion object {
         const val NAME = "hand_guide"
         private const val HAND_H = 0.24f
-        private const val HAND_NEAR = 0.16f     // 掌心离画中手心约 15 cm 内算对齐
+        private const val HAND_NEAR = 0.20f     // 掌心离画中手心约 19 cm 内算对齐
         private val MINT = 0xFFD8F3E2.toInt()
         private val WARM = 0xFFFFE2A6.toInt()
         // 画中手 21 个关键点（像素）：腕 / 拇指 4 / 食指 4 / 中指 4 / 无名指 4 / 小指 4（与网页同）
@@ -64,7 +64,7 @@ internal class HandGuide(
             'r' to intArrayOf(448, 992, 416, 784, 352, 672, 288, 616, 224, 576, 384, 608, 304, 624, 224, 624, 248, 680, 400, 704, 304, 704, 208, 696, 272, 755,
                 408, 784, 312, 776, 213, 776, 280, 813, 408, 856, 320, 848, 232, 840, 272, 861),
         )
-        private const val DAY_PX = 0.00062f / 1.6f      // 抠图每像素对应的真实尺寸（m）
+        private const val DAY_PX = 0.00056f / 1.6f      // 抠图每像素对应的真实尺寸（m）
         private val BONES = intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 0, 5, 5, 6, 6, 7, 7, 8, 5, 9, 9, 10, 10, 11, 11, 12, 9, 13, 13, 14, 14, 15, 15, 16, 13, 17, 0, 17, 17, 18, 18, 19, 19, 20)
         private val TIPS = intArrayOf(4, 8, 12, 16, 20)
         private val PALM = intArrayOf(0, 5, 9, 13, 17)
@@ -82,8 +82,8 @@ internal class HandGuide(
         val h = if (day) img.height * DAY_PX else HAND_H
         val w = h * img.width / img.height
         private val kps = (if (day) KP_DAY else KP)[k]!!
-        val center = if (day) Vector3(if (k == 'l') -0.16f else 0.15f, eye.y - 0.11f + (if (k == 'l') 0f else 0.085f), -com.example.secretgarden.SceneDirector.cfg.f("daySubway", "handsDistance", 0.40f))
-            else Vector3(if (k == 'l') -0.14f else 0.14f, eye.y - 0.09f, -com.example.secretgarden.SceneDirector.cfg.f("subway", "handsDistance", 0.36f))
+        val center = if (day) Vector3(if (k == 'l') -0.16f else 0.15f, eye.y - 0.10f + (if (k == 'l') 0f else 0.085f), -com.example.secretgarden.SceneDirector.cfg.f("daySubway", "handsDistance", 0.36f))
+            else Vector3(if (k == 'l') -0.14f else 0.14f, eye.y - 0.09f, -com.example.secretgarden.SceneDirector.cfg.f("subway", "handsDistance", 0.32f))
         val palmLocal: Vector3          // 画中手心（root 坐标）
         val handMat = Geo.textured(img, BlendingMode.TRANSPARENT)
         val handEntity: Entity
@@ -93,7 +93,7 @@ internal class HandGuide(
         val texWarm: TextureResource
         val scanMat = Geo.additive(Color4(0.85f, 0.95f, 0.89f, 1f), 0.45f)
         val scan: Entity
-        val labelMat = Geo.textured(label(""), BlendingMode.TRANSPARENT)
+        val labelMat = Geo.textured(handLabel(""), BlendingMode.TRANSPARENT)
         val labelEntity: Entity
         var labelTxt = ""
         val shards = ArrayList<Shard>()
@@ -186,7 +186,7 @@ internal class HandGuide(
 
         fun setLabel(t: String) {
             if (t == labelTxt) return
-            labelTxt = t; labelMat.setBaseColorTexture(TextureResource.create(label(t)))
+            labelTxt = t; labelMat.setBaseColorTexture(TextureResource.create(handLabel(t)))
         }
     }
 
@@ -194,20 +194,27 @@ internal class HandGuide(
         val axis: Vector3 = Geo.len(axis).let { l -> if (l < 1e-3f) Vector3(0f, 0f, 1f) else Geo.mul(axis, 1f / l) }
     }
 
-    private fun label(t: String): Bitmap {
-        val b = Bitmap.createBitmap(512, 96, Bitmap.Config.ARGB_8888)
-        if (t.isNotEmpty()) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (t.contains('✓')) WARM else MINT; textSize = 46f; typeface = Typeface.MONOSPACE
-                setShadowLayer(8f, 0f, 0f, 0xAA000000.toInt())
-            }
-            Canvas(b).drawText(t, 16f, 64f, p)
-        }
-        return b
-    }
 
     private val hands = listOf(Hand('l'), Hand('r'))
     private var t = 0f
+    // 整组手相对头的位移与转角：跟着用户走，保证始终伸手够得到
+    private var off: Vector3? = null; private var turn = 0f; private var waitT = 0f
+    private fun out(p: Vector3): Vector3 { val o = off ?: Vector3(0f, 0f, 0f); val c = cos(turn); val s = sin(turn); return Vector3(c * p.x + s * p.z + o.x, p.y + o.y, -s * p.x + c * p.z + o.z) }
+    private fun inn(p: Vector3): Vector3 { val o = off ?: Vector3(0f, 0f, 0f); val c = cos(turn); val s = sin(turn); val x = p.x - o.x; val z = p.z - o.z; return Vector3(c * x - s * z, p.y - o.y, s * x + c * z) }
+
+    /** [head]：真实头部位置（root 坐标），[yaw]：相对场景正面的转角。手伸到附近后停住，不跟人抢 */
+    fun follow(dt: Float, head: Vector3, yaw: Float) {
+        if (state != State.IN && state != State.WAIT) return
+        val goal = Geo.sub(head, eye); val o = off
+        if (o == null) { off = goal; turn = yaw }
+        else if (hands.none { it.near > 0.15f }) {
+            val k = (dt * 3f).coerceAtMost(1f)
+            if (Geo.len(Geo.sub(goal, o)) > 0.03f) off = add(o, Geo.mul(Geo.sub(goal, o), k))
+            val d = atan2(sin(yaw - turn), cos(yaw - turn)); if (kotlin.math.abs(d) > 0.2f) turn += d * k
+        }
+        Geo.pose(root, off!!, Quat(Vector3(0f, 1f, 0f), turn))
+    }
+
     private var simSince = -1f
 
     /** 放进场景的绘制顺序组（白天车厢是半透明的，不排序会盖住手）：手 n，骨架与标签 n+1 */
@@ -230,7 +237,7 @@ internal class HandGuide(
     }
 
     /** 画中握花的位置（root 坐标），粒子花束从这里开始聚拢 */
-    val grip: Vector3 get() = hands.last().let { it.toRoot(it.local((1062f - 870f) * 1.6f, (770f - 310f) * 1.6f)) }
+    val grip: Vector3 get() = hands.last().let { out(it.toRoot(it.local((1062f - 870f) * 1.6f, (770f - 310f) * 1.6f))) }
 
     fun owns(e: Entity?): Boolean {
         var x = e
@@ -254,17 +261,20 @@ internal class HandGuide(
     private var logT = 0f
     private fun trackAndGuide(dt: Float, time: Float, palmL: Vector3?, palmR: Vector3?) {
         logT += dt
-        if (logT > 1f) { logT = 0f; android.util.Log.i("HandGuide", "palmL=$palmL target=${hands[0].palmLocal} palmR=$palmR target=${hands[1].palmLocal} prog=${hands.map { it.prog }}") }
+        if (palmL != null || palmR != null) waitT += dt
+        val reach = HAND_NEAR * (1f + 0.25f * Geo.smooth((waitT - 8f) / 10f))          // 8 秒还没对上就稍微放宽，最多约 24 cm
+        if (logT > 1f) { logT = 0f; android.util.Log.i("HandGuide", "palmL=$palmL target=${out(hands[0].palmLocal)} palmR=$palmR target=${out(hands[1].palmLocal)} reach=$reach prog=${hands.map { it.prog }}") }
         val sim = if (simSince >= 0f) Geo.c01((t - simSince) / simAlign) else -1f
         for ((h, palm) in hands.zip(listOf(palmL, palmR))) {
-            val target = if (palm != null) 1f - Geo.smooth((Geo.len(Geo.sub(palm, h.palmLocal)) - HAND_NEAR * 0.6f) / HAND_NEAR) else 0f
+            val target = if (palm != null) 1f - Geo.smooth((Geo.len(Geo.sub(inn(palm), h.palmLocal).let { Vector3(it.x, it.y, it.z * 0.65f) }) - reach * 0.6f) / reach) else 0f
             h.near += (target - h.near) * (dt * 6f).coerceAtMost(1f)
-            h.prog = if (sim >= 0f) sim else if (h.near > 0.7f) (h.prog + dt).coerceAtMost(1f) else (h.prog - dt * 0.5f).coerceAtLeast(0f)
+            h.prog = if (sim >= 0f) sim else if (h.prog >= 1f) 1f else if (h.near > 0.7f) (h.prog + dt * 1.25f).coerceAtMost(1f) else (h.prog - dt * 0.5f).coerceAtLeast(0f)
             val per = 2.4f
             val ph = (time % per) / per
             Geo.pose(h.scan, Vector3(0f, cos(ph * 2f * PI.toFloat()) * h.h * 0.47f, 0.005f))
             h.overlayMat.setOpacity(0.55f + 0.45f * h.near)
-            h.setLabel((if (h.k == 'l') "L" else "R") + if (h.prog > 0.02f) "  对齐中 ${(h.prog * 10).toInt() * 10}%" else "  识别中 …")
+            h.handMat.setOpacity(1f - 0.65f * h.near)          // 真手靠近时画中的手变淡，露出真手
+            h.setLabel((if (h.k == 'l') "左手" else "右手") + if (h.prog > 0.02f) " 对齐中 ${(h.prog * 10).toInt() * 10}%" else " 识别中")
         }
         if (if (day) hands.last().prog >= 1f else hands.all { it.prog >= 1f }) {
             state = State.LOCK; t = 0f
@@ -284,7 +294,7 @@ internal class HandGuide(
             val ph = Geo.c01(lock / 0.4f)
             Geo.pose(h.scan, Vector3(0f, (1f - 2f * ph) * h.h * 0.47f, 0.005f))
             h.scanMat.setOpacity(if (ph < 1f) 0.9f else 0f)
-            h.setLabel((if (h.k == 'l') "L" else "R") + if (lock > 0.6f) "  ✓ 已对齐" else "  对齐中 100%")
+            h.setLabel((if (h.k == 'l') "左手" else "右手") + if (lock > 0.6f) " ✓已对齐" else " 对齐中 100%")
         }
         if (t > lockDur) {
             state = State.SHATTER; t = 0f
@@ -299,6 +309,7 @@ internal class HandGuide(
         val ui = 1f - Geo.c01(t / 0.5f)
         for (h in hands) {
             h.overlayMat.setOpacity(0.85f * ui); h.labelMat.setOpacity(ui); h.scanMat.setOpacity(0f)
+            h.handMat.setOpacity(0.35f + 0.65f * Geo.c01(t / 0.25f))
             for (s in h.shards) {
                 val u = Geo.c01((t - s.delay) / (shatterDur - 0.7f).coerceAtLeast(0.3f))
                 val e = Geo.easeOutCubic(u)
@@ -313,4 +324,16 @@ internal class HandGuide(
             onDone()
         }
     }
+}
+
+/** 手上方的状态胶囊 */
+internal fun handLabel(t: String): Bitmap {
+    val b = Bitmap.createBitmap(512, 96, Bitmap.Config.ARGB_8888)
+    if (t.isNotEmpty()) {
+        val c = Canvas(b); val p = Glass.text(40f, true, align = Paint.Align.LEFT); val w = p.measureText(t)
+        val l = (512f - w - 122f) / 2f
+        Glass.panel(c, android.graphics.RectF(l, 9f, l + w + 122f, 87f), 39f, 8f, 2.5f)
+        Glass.glyph(c, if (t.contains('✓')) Glass.Icon.CHECK else Glass.Icon.HAND, l + 50f, 48f, 44f, stroke = 1.9f); c.drawText(t.replace("✓", "").trim(), l + 84f, 62f, p)
+    }
+    return b
 }

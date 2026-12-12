@@ -3,7 +3,8 @@ package com.example.secretgarden.scenes.garden
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Typeface
+import android.graphics.RectF
+import com.example.secretgarden.Glass
 import com.example.secretgarden.scenes.subway.Geo
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.InteractableComponent
@@ -63,35 +64,35 @@ class WalkHint(head: Vector3, yaw: Float, private val lines: List<String>, priva
         return !(leaving && a <= 0f)
     }
 
-    private fun paint(size: Float, bold: Boolean = false, color: Int = -1, align: Paint.Align = Paint.Align.CENTER) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = align; typeface = Typeface.create("serif", if (bold) Typeface.BOLD else Typeface.NORMAL); this.color = color; textSize = size }
-    private fun fit(c: Canvas, s: String, x: Float, y: Float, w: Float, p: Paint) { while (p.measureText(s) > w) p.textSize -= 1f; c.drawText(s, x, y, p) }
+    private fun welcomeBitmap() = welcome(lines)
+    private fun shortBitmap() = short(lines)
+}
 
-    /** 主：章节名和介绍，大字；次：操作说明，小一号、放在下面颜色更深的一栏 */
-    private fun welcomeBitmap(): Bitmap {
-        val w = 1440f; val h = 900f; val b = Bitmap.createBitmap(1440, 900, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        val all = android.graphics.RectF(0f, 0f, w, h); val clip = android.graphics.Path().apply { addRoundRect(all, 80f, 80f, android.graphics.Path.Direction.CW) }
-        c.save(); c.clipPath(clip)
-        c.drawColor(0xD0122016.toInt()); c.drawRect(0f, 488f, w, h, paint(1f, color = 0x66060D08)); c.restore()
-        fit(c, lines[0], w / 2f, 148f, w - 160f, paint(98f, true, 0xFFFFE9B8.toInt()))
-        c.drawRect(w / 2f - 60f, 186f, w / 2f + 60f, 190f, paint(1f, color = 0xB3FFE2A0.toInt()))
-        fit(c, lines[1], w / 2f, 278f, w - 160f, paint(58f)); fit(c, lines[2], w / 2f, 360f, w - 160f, paint(58f))
-        fit(c, lines[3], w / 2f, 432f, w - 160f, paint(36f, color = 0xB3FFFFFF.toInt()))
-        for (k in 0 until 3) {
-            val y = 572f + k * 100f
-            fit(c, lines[4 + k * 2], 150f, y, 380f, paint(48f, true, 0xFFFFE2A0.toInt(), Paint.Align.LEFT))
-            fit(c, lines[5 + k * 2], 560f, y, w - 640f, paint(46f, color = 0xEBFFFFFF.toInt(), align = Paint.Align.LEFT))
-        }
-        c.drawText("用手扫开，开始探索", w / 2f, 866f, paint(34f, color = 0x99FFFFFF.toInt()))
-        return b
-    }
+private fun fit(c: Canvas, s: String, x: Float, y: Float, w: Float, p: Paint) { while (p.measureText(s) > w) p.textSize -= 1f; c.drawText(s, x, y, p) }
 
-    private fun shortBitmap(): Bitmap {
-        val w = 1440f; val b = Bitmap.createBitmap(1440, 360, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        c.drawRoundRect(0f, 0f, w, 360f, 80f, 80f, paint(1f, color = 0xC0122016.toInt()))
-        fit(c, lines[0], w / 2f, 124f, w - 120f, paint(76f, true, 0xFFFFE9B8.toInt()))
-        fit(c, lines[1], w / 2f, 216f, w - 120f, paint(54f))
-        fit(c, lines[2], w / 2f, 294f, w - 120f, paint(36f, color = 0xB3FFFFFF.toInt()))
-        return b
+/** 主：章节名和介绍，大字；次：三行操作说明，每行前面一个圆形手势图标 */
+internal fun welcome(lines: List<String>): Bitmap {
+    val w = 1440f; val h = 900f; val b = Bitmap.createBitmap(1440, 900, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+    Glass.panel(c, RectF(20f, 16f, w - 20f, h - 24f), 92f, 18f)
+    fit(c, lines[0], w / 2f, 146f, w - 200f, Glass.text(88f, true))
+    fit(c, lines[1], w / 2f, 240f, w - 200f, Glass.text(52f)); fit(c, lines[2], w / 2f, 316f, w - 200f, Glass.text(52f))
+    fit(c, lines[3], w / 2f, 384f, w - 200f, Glass.text(34f, color = Glass.INK2))
+    c.drawRect(120f, 428f, w - 120f, 430f, Paint().apply { color = 0x4014231A })
+    for (k in 0 until 3) {
+        val y = 510f + k * 112f
+        Glass.round(c, Glass.iconFor(lines[4 + k * 2]), 172f, y, 48f, 6f)
+        fit(c, lines[4 + k * 2], 252f, y + 16f, 350f, Glass.text(46f, true, align = Paint.Align.LEFT))
+        fit(c, lines[5 + k * 2], 640f, y + 15f, w - 740f, Glass.text(42f, align = Paint.Align.LEFT))
     }
+    c.drawText("用手扫开，开始探索", w / 2f, 846f, Glass.text(32f, color = Glass.INK2))
+    return b
+}
+
+internal fun short(lines: List<String>): Bitmap {
+    val w = 1440f; val b = Bitmap.createBitmap(1440, 360, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+    Glass.panel(c, RectF(20f, 16f, w - 20f, 336f), 160f, 18f)
+    Glass.round(c, Glass.iconFor(lines[0] + lines[1].takeIf { "漩涡" in it }.orEmpty()), 180f, 176f, 112f, 10f)
+    val x = 820f; val m = 980f
+    fit(c, lines[0], x, 134f, m, Glass.text(66f, true)); fit(c, lines[1], x, 214f, m, Glass.text(46f)); fit(c, lines[2], x, 280f, m, Glass.text(33f, color = Glass.INK2))
+    return b
 }

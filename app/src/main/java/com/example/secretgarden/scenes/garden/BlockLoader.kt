@@ -291,7 +291,7 @@ object BlockLoader {
                         zEye = pos[2]; moved = true
                         if (!swim.active) { pos = floatArrayOf(swim.x, swim.y, WalkMap.height(swim.x, swim.y) ?: 0.1f); zEye = pos[2] }
                     } else swim.idle(dt)
-                    Boat.tickIcons(root, dt, pos[0], pos[1])
+                    Boat.tickIcons(root, dt, pos[0], pos[1]); Interact.tickGlow(android.os.SystemClock.uptimeMillis() % 1000000 / 1000f, pos[0], pos[1])
                     // 码头尽头 / 小船旁边：提示可以坐船或游泳，离开 4 米后再来会重新提示
                     if (!swim.active && !Boat.riding) {
                         val de = tour.last(); val dd = minOf(hypot(pos[0] - de[0], pos[1] - de[1]), hypot(pos[0] - Boat.x, pos[1] - Boat.y) - 0.6f)
