@@ -91,20 +91,20 @@ object Boat {
         return s
     }
 
+    /** 附近没有岸时从船上下到水里（之后由 Swim 接手） */
+    fun jumpOff() { riding = false; Log.i(TAG, "JUMP OFF at x=$x y=$y") }
+
     /** move the boat (and the rider) by (dx, dy) if the hull stays on water (centre and 1.0 m ahead of the move) */
     fun move(dx: Float, dy: Float): FloatArray? {
         val l = hypot(dx, dy).coerceAtLeast(1e-4f)
-        for ((ax, ay) in listOf(dx to dy, dx to 0f, 0f to dy)) {
-            if (ax == 0f && ay == 0f) continue
-            val nx = x + ax; val ny = y + ay; val la = hypot(ax, ay).coerceAtLeast(1e-4f)
-            if (!WalkMap.water(nx, ny) || !WalkMap.water(nx + ax / la * 1.0f, ny + ay / la * 1.0f)) continue
+        for (deg in intArrayOf(0, 20, -20, 40, -40, 60, -60, 75, -75)) {          // 正前方是岸就贴着岸偏一点滑过去
+            val a = Math.toRadians(deg.toDouble()); val c = Math.cos(a).toFloat(); val s = Math.sin(a).toFloat()
+            val ax = c * dx - s * dy; val ay = s * dx + c * dy; val nx = x + ax; val ny = y + ay
+            if (!WalkMap.water(nx, ny) || !WalkMap.water(nx + ax / l * 1.0f, ny + ay / l * 1.0f)) continue
             x = nx; y = ny; place(); return rider()
         }
         return null
     }
-
-    /** 前方不是水面也不是可上岸的地方时仍然让船滑过去，避免卡住 */
-    fun drift(dx: Float, dy: Float): FloatArray { x = (x + dx).coerceIn(3f, 32f); y = (y + dy).coerceIn(-0.5f, 20f); place(); return rider() }
 
     /** snap turn on the boat: the boat turns about its mast, the rider (on the seat) turns with it */
     fun turnTo(tan: FloatArray): FloatArray { yaw = yawFor(tan); place(); return rider() }

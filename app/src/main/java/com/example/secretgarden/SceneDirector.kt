@@ -150,6 +150,9 @@ object SceneDirector {
         BlockLoader.paddleSpeed = cfg.f("garden", "paddleSpeed", BlockLoader.paddleSpeed)
         BlockLoader.paddleBoatSpeed = cfg.f("garden", "paddleBoatSpeed", BlockLoader.paddleBoatSpeed)
         BlockLoader.waterDrop = cfg.f("garden", "waterDrop", BlockLoader.waterDrop)
+        // 花园一开始（粒子还在聚合时）背景音就淡入，地铁声淡出
+        SoundEngine.fxGain = cfg.f("garden", "fxGain", 1f)
+        SoundEngine.trainTarget = 0f; SoundEngine.natureTarget = 0f; SoundEngine.enterGarden(app, cfg.f("garden", "musicGain", 0.8f))
         GardenScene.mount(app, content) { current = "garden"; Log.i(TAG, "scene=garden") }
         sky?.let { runCatching { content.removeEntity(it) } }; sky = null   // 花园有自己的天空
     }
@@ -179,7 +182,6 @@ object SceneDirector {
                 last = now
                 delay(16)
             }
-            SoundEngine.masterTarget = 0f
             runCatching { content.removeEntity(s.overlay) }; runCatching { s.overlay.destroy(true) }
             switching = false
         }

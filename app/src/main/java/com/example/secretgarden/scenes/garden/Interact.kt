@@ -113,6 +113,7 @@ object Interact {
         it.collider.components.remove(HoverEffectComponent::class.java)
         it.collider.components.remove(InteractableComponent::class.java)
         Log.i(TAG, "PICK T${it.id} by $how (order ${it.order}); picked=${items.count { x -> x.picked }}/${items.size} next=${next()}")
+        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, 0.5f) }     // 拨开枝叶 → 拾起 → 开花
         scope.launch {
             // trash shrinks away (0.4 s); splats cannot be scaled through the root, so they are just hidden
             val tr = it.trash

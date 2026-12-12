@@ -63,7 +63,7 @@ object ParticleIntro {
     /** 聚合进度 0..1，用来点亮天光 */
     var onProgress: ((Float) -> Unit)? = null
 
-    private val pool = Executors.newFixedThreadPool(3)
+    private val pool = Executors.newFixedThreadPool(4)
     private val busy = AtomicBoolean(false)
     private val fresh = AtomicBoolean(false)
     private lateinit var buf: ByteBuffer
@@ -115,7 +115,7 @@ object ParticleIntro {
     // 花园坐标里观者的眼睛，以及地铁投影画面所在的位置（眼前 1.2 m）：粒子从那里爆开，和投影离场接成一个动作
     private const val EX = 4.7465f; private const val EY = 0.65f; private const val EZ = -0.9003f
     private const val FX = -0.0993f; private const val FZ = -0.995f
-    private const val HOLD = 1.5f            // 爆开后漂浮多久才开始聚合
+    private const val HOLD = 1.1f            // 爆开后漂浮多久才开始聚合
 
     private fun writeRange(from: Int, to: Int, t: Float, sway: Float, rise: Float) {
         val u = (t - HOLD) / (ASSEMBLE - HOLD)
@@ -125,7 +125,7 @@ object ParticleIntro {
             val ph = i * 0.618f; val fr = ph % 1f
             val x = ((u - data[o + 9]) / WINDOW).coerceIn(0f, 1f)
             // 先向外轻轻一张（蓄力），再收拢
-            val k = smootherstep(x) - 0.16f * sin(3.14159f * (x * 2.6f).coerceAtMost(1f))
+            val k = smootherstep(x) - 0.10f * sin(3.14159f * (x * 2.6f).coerceAtMost(1f))
             val bu = (t - fr * 0.45f).coerceAtLeast(0f) / 1.9f; val e = if (bu >= 1f) 1f else 1f - (1f - bu) * (1f - bu) * (1f - bu) * (1f - bu)
             // 起点：投影画面那一片（1 m x 0.5 m）；展开到前后纵深的大空间；绕着观者缓缓旋转，近处转得快
             // 低差异序列铺满一个椭圆，没有条纹
@@ -134,14 +134,14 @@ object ParticleIntro {
             val ox = EX + FX * 1.2f - FZ * gx; val oy = EY - 0.05f + gy; val oz = EZ + FZ * 1.2f + FX * gx
             var sx = ox + (data[o + 3] - ox) * e; val sy = oy + (data[o + 4] - oy) * e; var sz = oz + (data[o + 5] - oz) * e
             val dx = sx - EX; val dz = sz - EZ; val dist = kotlin.math.sqrt(dx * dx + dz * dz)
-            val an = (0.16f * t + 0.5f * e) * (1.6f / (0.8f + dist * 0.35f)) * (1f - k.coerceIn(0f, 1f)) * 0.6f
+            val an = (0.05f * t + 0.10f * e) * (1.6f / (0.8f + dist * 0.35f)) * (1f - k.coerceIn(0f, 1f)) * 0.6f
             val ca = cos(an); val sa = sin(an); sx = EX + ca * dx + sa * dz; sz = EZ - sa * dx + ca * dz
             val free = (1f - k).coerceIn(0f, 1f); val amp = 0.006f + 0.06f * free + rise * 0.12f
             b.putFloat(p, sx + (data[o] - sx) * k + amp * sin(sway * 1.1f + ph))
             b.putFloat(p + 4, sy + (data[o + 1] - sy) * k + amp * sin(sway * 0.8f + ph * 1.7f) + rise * rise * (0.25f + 0.5f * fr))
             b.putFloat(p + 8, sz + (data[o + 2] - sz) * k + amp * sin(sway * 0.9f + ph * 2.3f))
             // 近亮远暗，散开时也看得出前后
-            val lum = 1f - free * (dist * 0.075f).coerceIn(0f, 0.72f)
+            val lum = 1f - free * (0.42f + dist * 0.05f).coerceIn(0f, 0.8f)
             for (c in 0..2) b.put(p + 12 + c, ((1f + (data[o + 6 + c] - 1f) * k.coerceIn(0f, 1f)) * lum * 255f).toInt().coerceIn(0, 255).toByte())
             b.put(p + 15, 255.toByte())
         }
@@ -177,7 +177,7 @@ object ParticleIntro {
 
     private fun compute(t: Float, sway: Float, rise: Float) {
         if (fresh.get() || !busy.compareAndSet(false, true)) return
-        val parts = 3; val left = java.util.concurrent.atomic.AtomicInteger(parts)
+        val parts = 4; val left = java.util.concurrent.atomic.AtomicInteger(parts)
         for (j in 0 until parts) pool.execute {
             try { writeRange(n * j / parts, n * (j + 1) / parts, t, sway, rise) }
             finally { if (left.decrementAndGet() == 0) { fresh.set(true); busy.set(false) } }

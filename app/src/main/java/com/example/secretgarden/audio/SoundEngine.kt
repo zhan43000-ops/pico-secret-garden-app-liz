@@ -31,6 +31,38 @@ object SoundEngine {
     @Volatile var masterTarget = 0f
     @Volatile var trainTarget = 1f
     @Volatile var natureTarget = 0f
+    /** 花园背景音（溪流、风、鸟鸣、舒缓的音乐） */
+    @Volatile var gardenTarget = 0f
+    /** 0 = 正常，1 = 人在水下：所有声音变闷 */
+    @Volatile var muffle = 0f
+    /** 花园音效总音量 */
+    @Volatile var fxGain = 1f
+    @Volatile private var gardenLoop: ShortArray? = null       // 立体声交错
+    private val fx = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
+    private val lastFx = HashMap<String, Int>()
+
+    /** 进入花园：后台读入背景音和音效，读完即淡入 */
+    fun enterGarden(ctx: Context, gain: Float) {
+        start(ctx); masterTarget = 0.9f; gardenTarget = gain
+        if (gardenLoop == null) Thread({
+            runCatching {
+                for (n in ctx.assets.list("audio/garden").orEmpty()) if (n != "garden_loop.wav") fx[n.removeSuffix(".wav")] = loadWav(ctx, "audio/garden/$n")
+                val b = java.nio.ByteBuffer.wrap(ctx.assets.open("audio/garden/garden_loop.wav").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                b.position(44); val s = ShortArray(b.remaining() / 2); b.asShortBuffer().get(s); gardenLoop = s
+                Log.i(TAG, "garden audio ready: loop ${s.size / 2 / SR} s, ${fx.size} effects")
+            }.onFailure { Log.e(TAG, "garden audio failed", it) }
+        }, "garden-audio").start()
+    }
+
+    /** 播放花园音效；[name] 末尾不带编号时在 name1..nameN 里随机挑（不连续重复） */
+    fun play(name: String, gain: Float = 1f, pan: Float = 0f, delaySec: Float = 0f) {
+        val pcm = fx[name] ?: run {
+            val n = (1..9).takeWhile { fx.containsKey("$name$it") }.size; if (n == 0) return
+            var i = 1 + rnd.nextInt(n); if (n > 1 && i == lastFx[name]) i = i % n + 1
+            lastFx[name] = i; fx["$name$i"]
+        } ?: return
+        pending += Clip(at(delaySec), pcm, gain * fxGain).also { it.pan = pan.coerceIn(-1f, 1f) }
+    }
 
     private val pending = java.util.concurrent.ConcurrentLinkedQueue<Voice>()
     private val rnd = Random(7)
@@ -211,7 +243,7 @@ object SoundEngine {
         var brown = 0f
         val rumbleLp = Biquad.lowpass(140f); val midBp = Biquad.bandpass(420f, 0.6f); val hiHp = Biquad.highpass(3200f)
         val windBp = Biquad.bandpass(900f, 0.5f)
-        var master = 0f; var train = 1f; var nature = 0f
+        var master = 0f; var train = 1f; var nature = 0f; var garden = 0f; var muf = 0f; var ml = 0f; var mr = 0f; var loopAt = 0
         val smooth = 1f - exp(-1f / (SR * 0.6f))
         var lfoPh = 0.0
         try {
@@ -240,6 +272,13 @@ object SoundEngine {
                         val pl = sqrt((1f - v.pan) / 2f); val pr = sqrt((1f + v.pan) / 2f)
                         l += s * g * pl * 1.414f; rr += s * g * pr * 1.414f
                     }
+                    gardenLoop?.let { g ->
+                        garden += (gardenTarget - garden) * smooth * 0.35f         // 约 3 秒淡入
+                        l += g[loopAt] / 32768f * garden; rr += g[loopAt + 1] / 32768f * garden
+                        loopAt += 2; if (loopAt >= g.size) loopAt = 0
+                    }
+                    muf += (muffle - muf) * 0.0006f
+                    if (muf > 0.001f) { val k = 1f - 0.955f * muf; ml += (l - ml) * k; mr += (rr - mr) * k; l = ml * (1f + muf * 0.5f); rr = mr * (1f + muf * 0.5f) } else { ml = l; mr = rr }
                     out[f * 2] = (l * master).coerceIn(-1f, 1f); out[f * 2 + 1] = (rr * master).coerceIn(-1f, 1f)
                 }
                 clock += frames

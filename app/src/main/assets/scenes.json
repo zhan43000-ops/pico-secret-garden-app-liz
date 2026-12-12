@@ -22,9 +22,9 @@
     "exitDuration": 2.6
   },
   "intro": {
-    "assemble": 6.8,
+    "assemble": 7.2,
     "window": 0.4,
-    "splatFadeStart": 6.6,
+    "splatFadeStart": 7.6,
     "splatFade": 1.0,
     "meshDelay": 0.3,
     "meshFade": 0.8,
@@ -35,7 +35,9 @@
     "waterDrop": 0.12,
     "dragGain": 1.2,
     "paddleSpeed": 0.7,
-    "paddleBoatSpeed": 1.2
+    "paddleBoatSpeed": 1.2,
+    "musicGain": 0.8,
+    "fxGain": 1.0
   },
   "drag": {
     "gain": 2.0
