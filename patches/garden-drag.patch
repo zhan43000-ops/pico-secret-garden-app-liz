@@ -21,7 +21,7 @@
   *   spin    extra yaw (deg) per block about its own origin (debug)
   *   at      "x,y,dx,dy" Blender standpoint + look direction (no tour)
   *   s       arc length on the tour to stand at (no tour)
-@@ -46,11 +48,17 @@
+@@ -46,15 +48,42 @@
   */
  object BlockLoader {
      private const val TAG = "GardenBlocks"
@@ -40,7 +40,32 @@
      private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
      private val loaded = LinkedHashMap<String, Entity>()
      private val offsets = HashMap<Entity, Vector3>()
-@@ -70,6 +78,18 @@
+     private var frames = 0
++    private var job: kotlinx.coroutines.Job? = null
++    /** 置 true 时收起眼前的提示牌（弹窗出现时避免重叠） */
++    var hideHint = false
++    /** 对着提示牌捏了一下 */
++    var tapHint = false
++    /** 单手摊开、掌心朝上已经保持的秒数（弹窗用） */
++    var palmUp = 0f; private set
++    private val cleanups = ArrayList<() -> Unit>()      // 直接加到 content 里的东西（提示牌、水花）和手势追踪，离开花园时收走
++    private var frameCb: Choreographer.FrameCallback? = null
++
++    /** 离开花园：停掉行走循环和追踪，卸载高斯（其余实体由 GardenScene 随根实体销毁） */
++    fun stop(content: SpatialViewContent) {
++        job?.cancel(); job = null
++        frameCb?.let { Choreographer.getInstance().removeFrameCallback(it) }; frameCb = null
++        cleanups.forEach { f -> runCatching { f() }.onFailure { Log.w(TAG, "cleanup", it) } }; cleanups.clear(); hideHint = false
++        Interact.stop(); Glows.stop(); Boat.reset()
++        for (e in loaded.values) { runCatching { content.removeEntity(e) }; runCatching { e.destroy(true) }.onFailure { Log.w(TAG, "destroy splats", it) } }
++        loaded.clear(); offsets.clear()
++        dragX = 0f; dragZ = 0f; boatToggle = false
++        Log.i(TAG, "stopped, garden unloaded")
++    }
+     /** debug: extra yaw (deg) of each splat block about its own origin (file "spin") */
+     var spinDeg = 0f
+ 
+@@ -70,6 +99,18 @@
          }
      }
  
@@ -59,7 +84,7 @@
      fun start(ctx: Context, content: SpatialViewContent, root: Entity, head: Vector3, headYaw: Float) {
          val js = JSONObject(ctx.assets.open("garden/blocks.json").bufferedReader().readText())
          val bj = js.getJSONArray("blocks")
-@@ -86,8 +106,9 @@
+@@ -86,8 +127,9 @@
          val want = dbg("blocks")?.split(",")?.map { it.trim() }
          val use = blocks.filter { if (want != null) it.name in want else it.def }
          spinDeg = dbg("spin")?.toFloat() ?: 0f
@@ -71,7 +96,7 @@
          val at = dbg("at")?.split(",")?.map { it.trim().toFloat() }
          val sFix = dbg("s")?.toFloat()
          val free = java.io.File(ext, "free").exists()
-@@ -102,8 +123,9 @@
+@@ -102,8 +144,9 @@
              return floatArrayOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t) to floatArrayOf(b[0] - a[0], b[1] - a[1])
          }
          var yawSmooth: Float? = null
@@ -82,7 +107,7 @@
              val gardenYaw = atan2(-tan[0], tan[1])
              var a = headYaw - gardenYaw
              val prev = yawSmooth
-@@ -113,17 +135,17 @@
+@@ -113,51 +156,51 @@
              val rx = c * cam.x + s * cam.z; val rz = -s * cam.x + c * cam.z
              root.components[TransformComponent::class.java]?.apply {
                  setScaleVector(Vector3(1f, 1f, 1f)); setQuaternion(Quat(Vector3(0f, 1f, 0f), a))
@@ -103,7 +128,14 @@
                  Log.i(TAG, "LOAD ${b.name} (${b.count} splats) in ${SystemClock.elapsedRealtime() - t0} ms; live=${loaded.keys} splats=${use.filter { it.name in loaded }.sumOf { it.count }} perfMode=${e.components[GaussianSplattingComponent::class.java]?.enablePerformanceMode}")
                  e
              } catch (t: Throwable) { Log.e(TAG, "FAILED ${b.name}", t); null }
-@@ -136,28 +158,28 @@
+         }
+ 
+         val cb = object : Choreographer.FrameCallback { override fun doFrame(n: Long) { frames++; Choreographer.getInstance().postFrameCallback(this) } }
+-        Choreographer.getInstance().postFrameCallback(cb)
++        Choreographer.getInstance().postFrameCallback(cb); frameCb = cb
+ 
+-        scope.launch {
++        job = scope.launch {
              var s = sFix ?: 0f
              if (at != null) placeEye(floatArrayOf(at[0], at[1], 0f), floatArrayOf(at[2], at[3]), true)
              else { val (p0, t0) = tourAt(s); placeEye(p0, t0, true) }
@@ -150,21 +182,30 @@
              // controller thumbsticks
              var lx = 0f; var ly = 0f; var rx = 0f; var btnLatch = false
              val ctl = ControllerTrackingProvider()
-@@ -183,27 +205,116 @@
+@@ -170,6 +213,7 @@
+             }.onFailure { Log.e(TAG, "controller provider failed", it) }
+             // 12-11: live head yaw (same convention as HomeStage.readHead) for head-relative walking
+             val hmd = runCatching { HMDTrackingProvider().also { it.start() } }.onFailure { Log.e(TAG, "hmd provider failed", it) }.getOrNull()
++            kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { runCatching { ctl.stop() }; runCatching { hmd?.stop() } }
+             fun headYawNow(): Float? = runCatching {
+                 val q = hmd?.latestData?.hmdPose?.rotation ?: return@runCatching null
+                 if (q.w == 1f && q.x == 0f && q.y == 0f && q.z == 0f) return@runCatching null
+@@ -183,27 +227,119 @@
              var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
              fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
              if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
 -            var zEye = pos[2]; var lastBoatDbg = 0L
-+            val hands = HandWalk(); scope.launch { hands.start() }
-+            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.TASK, 8f, WalkHint.WALK).also { content.addEntity(it.entity) } else null
++            val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
++            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.WELCOME, 30f).also { content.addEntity(it.entity) } else null
++            cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
 +            var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
 +            /** 原地转身（左为正，弧度）；坐船时船头一起转 */
 +            fun rotate(a: Float) { val g = atan2(-tan[0], tan[1]) + a; tan = floatArrayOf(-sin(g), cos(g)); if (Boat.riding) Boat.turnTo(tan).let { pos = floatArrayOf(it[0], it[1], it[2]) } }
 +            var dbgPaddle: FloatArray? = null; var dockShown = false; var strokesSeen = 0; var dbgStrokeT = 0f
-+            val swim = Swim(content, root); var edge = 0L; var edgePrev = 0L; var walked = 0f; var foot = 1f; var lastRustle = 0L
++            val swim = Swim(content, root); cleanups += { swim.dispose() }; var edge = 0L; var edgePrev = 0L; var walked = 0f; var foot = 1f; var lastRustle = 0L
 +            fun showHint(lines: List<String>) { hint?.let { h -> content.removeEntity(h.entity) }
 +                hmd?.latestData?.hmdPose?.position?.let { hp -> hint = WalkHint(hp, headYawNow() ?: headYaw, lines).also { content.addEntity(it.entity) } } }
-+            Interact.onPicked = { k, n -> showHint(listOf(if (k < n) "开出了一朵花　已拾起 $k / $n" else "花园重新焕发了生机　$n / $n", if (k < n) "继续寻找下一处暖光" else "谢谢你弯下腰，拾起了它们", if (k < n) "A flower bloomed · Look for the next warm light" else "The garden is alive again")) }
++            Interact.onPicked = { k, n -> showHint(listOf(if (k < n) "开出了一朵花　已拾起 $k / $n" else "花园重新焕发了生机　$n / $n", if (k < n) "还有 ${n - k} 件，在草木间等你" else "谢谢你弯下腰，拾起了它们", if (k < n) "A flower bloomed · ${n - k} more to find" else "The garden is alive again")) }
 +            fun startSwim(dx: Float, dy: Float) { swim.dive(pos[0], pos[1], pos[2] + eye, dx, dy); showHint(WalkHint.SWIM) }
 +            /** 自由移动：到边界时贴着边滑动，不会卡死；走到水边继续往前就跳下去游泳；坐船只在水面上走，遇岸贴着岸滑 */
 +            fun go(dx: Float, dy: Float, now: Long) {
@@ -251,7 +292,9 @@
 +                        } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
 +                        if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
 +                        hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
-+                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null; h.then?.let { n -> showHint(n) } } }
++                        palmUp = hands.palmUp
++                        if (hideHint) { hideHint = false; hint?.let { content.removeEntity(it.entity) }; hint = null }
++                        hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, hands.touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
 +                    }
 +                    hmd?.latestData?.hmdPose?.position?.y?.let { y ->      // 坐下 / 站起超过 12 cm 时视角高度跟回来，小幅点头弯腰保留
 +                        val over = (y - headY) - (y - headY).coerceIn(-0.12f, 0.12f)
@@ -273,7 +316,7 @@
                      if (abs(tr) > 0.7f && !turnLatch) {        // snap turn 30 deg (right = clockwise seen from above)
                          turnLatch = true
                          val a = Math.toRadians(if (tr > 0) -30.0 else 30.0); val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
-@@ -219,16 +330,7 @@
+@@ -219,16 +355,7 @@
                          val fx = -sin(g); val fy = cos(g)
                          val v = (if (Boat.riding) Boat.BOAT_SPEED else WALK_SPEED) * dt * minOf(1f, mag)
                          // forward (fx,fy) * stick y + right (fy,-fx) * stick x, normalised
@@ -319,16 +362,20 @@
      private var q0: Quat = Quat.identity()
      /** boat centre = mast (Blender x, y); yaw (rad, CCW about Blender z): the bow points along (sin(-yaw)... ) i.e.
       *  bow direction = (-sin(yaw + PI), cos(yaw + PI)); at yaw 0 the bow is -y (south end, the mooring is north) */
-@@ -39,7 +48,7 @@
+@@ -39,8 +48,11 @@
      var riding = false; private set
      val ready get() = boat != null
  
 -    fun isTarget(e: Entity?): Boolean = e != null && e == collider
-+    fun isTarget(e: Entity?): Boolean = e != null && (e == collider || e == nearIcon?.entity)
++    /** 离开花园：回到初始状态，下次进来重新 attach */
++    fun reset() { boat = null; collider = null; nearIcon = null; farIcon = null; riding = false; yaw = 0f; x = 12.65f; y = 5.90f }
  
++    fun isTarget(e: Entity?): Boolean = e != null && (e == collider || e == nearIcon?.entity)
++
      /** call after scene_visible.usdz was added to [root] */
      fun attach(scene: Entity, root: Entity) {
-@@ -72,7 +81,7 @@
+         val names = listOf("LB_Leaf_boat_0", "LB Leaf boat 0", "LB_Leaf_boat_0_mesh")
+@@ -72,7 +84,7 @@
      private fun bow(): FloatArray = floatArrayOf(kotlin.math.sin(yaw), -kotlin.math.cos(yaw))
      private fun yawFor(tan: FloatArray): Float { val l = hypot(tan[0], tan[1]).coerceAtLeast(1e-4f); return atan2(tan[0] / l, -tan[1] / l) }
      /** rider pose: x, y, ground z (eye = z + 0.9), heading x, y */
@@ -337,7 +384,7 @@
  
      /** board: the boat keeps its heading, the rider sits facing the bow. Null if too far */
      fun board(px: Float, py: Float): FloatArray? {
-@@ -91,13 +100,16 @@
+@@ -91,13 +103,16 @@
          return s
      }
  
@@ -368,14 +415,23 @@
  import com.pico.spatial.core.ecs.CollisionComponent
  import com.pico.spatial.core.ecs.Entity
  import com.pico.spatial.core.ecs.HoverEffectComponent
-@@ -30,18 +31,29 @@
+@@ -30,23 +31,44 @@
      private const val TAG = "GardenInteract"
      private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
  
 -    private class Item(val id: Int, val order: Int, val collider: Entity, var trash: Entity?, val trashIsSplat: Boolean,
+-                       var flower: Entity?, var picked: Boolean = false)
 +    private class Item(val id: Int, val order: Int, val collider: Entity, var trash: Entity?, val beacon: Entity,
-                        var flower: Entity?, var picked: Boolean = false)
++                       var flower: Entity?, var picked: Boolean = false, var done: Boolean = false)
++    /** 全部垃圾捡完、最后一朵花长好后回调一次 */
++    var onAllPicked: (() -> Unit)? = null
++    private var job: kotlinx.coroutines.Job? = null
++
++    /** 离开花园：停掉调试轮询，清空状态（实体随花园根实体一起销毁） */
++    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; icon = null; iconItem = null }
++
      private val items = ArrayList<Item>()
++    private var total = 0
      private val byCollider = HashMap<Entity, Item>()
  
      /** used by the tap detector: only our trash colliders are tap targets */
@@ -402,7 +458,15 @@
          val js = runCatching { JSONObject(ctx.assets.open("garden/interact.json").bufferedReader().readText()) }
              .getOrElse { Log.e(TAG, "no interact.json", it); return }
          val arr = js.getJSONArray("items")
-@@ -61,17 +73,17 @@
+-        scope.launch {
++        items.clear(); byCollider.clear()
++        job = scope.launch {
+             val t0 = SystemClock.elapsedRealtime()
++            total = arr.length()
+             for (i in 0 until arr.length()) {
+                 val o = arr.getJSONObject(i)
+                 val id = o.getInt("id")
+@@ -61,17 +83,17 @@
                  root.addChild(col)
  
                  val isSplat = o.getString("trash_kind") == "spz"
@@ -423,7 +487,13 @@
                  items.add(it); byCollider[col] = it
              }
              Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
-@@ -84,23 +96,41 @@
+@@ -79,35 +101,53 @@
+             while (true) {        // debug hook: simulated tap
+                 delay(500)
+                 val f = java.io.File(ext, "pick")
+-                if (f.exists()) { val id = f.readText().trim().toIntOrNull(); f.delete(); items.firstOrNull { it.id == id }?.let { pick(it, "debug") } }
++                if (f.canRead()) { val id = runCatching { f.readText().trim().toIntOrNull() }.getOrNull(); f.delete(); items.firstOrNull { it.id == id }?.let { pick(it, "debug") } }
+             }
          }
      }
  
@@ -467,12 +537,27 @@
                  val tc = tr.components[TransformComponent::class.java]
                  val n = 12
                  for (k in 1..n) { val s = 1f - k / n.toFloat(); val q = s + 0.001f; tc?.setScaleVector(Vector3(q, q, q)); delay(33) }
-@@ -118,7 +148,7 @@
+             }
+             tr?.enabled = false
+             // flower grows from its base (1.6 s, ease-out with a small overshoot)
+-            val fl = it.flower ?: return@launch
++            val fl = it.flower ?: run { it.done = true; checkAll(); return@launch }
+             fl.enabled = true
+             val fc = fl.components[TransformComponent::class.java]
+             val n = 48
+@@ -118,7 +158,14 @@
                  fc?.setScaleVector(Vector3(s, s, s)); delay(33)
              }
              fc?.setScaleVector(Vector3(1f, 1f, 1f))
 -            Log.i(TAG, "FLOWER T${it.id} grown")
 +            Log.i(TAG, "FLOWER T${it.id} grown"); onPicked?.invoke(items.count { x -> x.picked }, items.size)
++            it.done = true; checkAll()
          }
++    }
++
++    private fun checkAll() {
++        if (items.isEmpty() || items.size < total || items.any { !it.done }) return
++        Log.i(TAG, "ALL PICKED")
++        val cb = onAllPicked; onAllPicked = null; cb?.invoke()
      }
  }

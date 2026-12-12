@@ -28,6 +28,11 @@ class HandWalk {
     /** 刚刚捏合的位置（世界坐标），取走后清空 */
     private var grab: Vector3? = null
     fun takeGrab(): Vector3? = grab.also { grab = null }
+    /** 双手掌心和食指尖（世界坐标），用来碰到、扫开眼前的提示牌 */
+    val touch = ArrayList<Vector3>()
+    /** 有一只手五指张开、掌心朝上停住了多久（秒） */
+    var palmUp = 0f; private set
+    private var upNow = false
     private var lastMode = ""; private var logT = 0L
 
     private fun sub(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -48,6 +53,10 @@ class HandWalk {
         var n = Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
         if (isLeft) n = Vector3(-n.x, -n.y, -n.z)
         val nl = len(n).coerceAtLeast(1e-6f)
+        touch += j(HandJoint.Index.PALM); touch += index
+        fun open(tip: HandJoint.Index, base: HandJoint.Index) = len(sub(j(tip), w)) > 1.45f * len(sub(j(base), w))
+        if (!st.pinching && gap > 0.05f && n.y / nl > 0.72f && h.speed < 0.25f && open(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_PROXIMAL) &&
+            open(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_PROXIMAL) && open(HandJoint.Index.RING_TIP, HandJoint.Index.RING_PROXIMAL)) upNow = true
         val palm = j(HandJoint.Index.PALM); val toHead = sub(head, palm)
         if (h.speed < 0.12f && dot(n, toHead) / (nl * len(toHead)).coerceAtLeast(1e-6f) > 0.8f) st.still += dt else st.still = 0f
         if (st.still > 0.4f) { st.why = "palm"; st.blockedUntil = maxOf(st.blockedUntil, now + 100) }
@@ -60,8 +69,10 @@ class HandWalk {
     /** 每帧调用，结果在 [core] 的 power / turn */
     fun update(head: Vector3, yaw: Float, now: Long, dt: Float) {
         if (!started) return
+        touch.clear(); upNow = false
         val d = runCatching { tracker.latestData }.getOrNull()
         val l = sample(ls, core.left, d?.left, true, head, yaw, now, dt); val r = sample(rs, core.right, d?.right, false, head, yaw, now, dt)
+        palmUp = if (upNow) palmUp + dt else (palmUp - dt * 3f).coerceAtLeast(0f)
         core.update(l, r, now < ls.blockedUntil, now < rs.blockedUntil, now, dt)
         if (core.mode != lastMode || now - logT > (if (core.mode == "idle") 4000 else 1000)) {
             if (core.mode != "idle" || lastMode != "idle" || ls.why != "lost" || rs.why != "lost")

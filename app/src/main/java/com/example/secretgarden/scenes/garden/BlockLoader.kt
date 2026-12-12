@@ -66,6 +66,10 @@ object BlockLoader {
     private var job: kotlinx.coroutines.Job? = null
     /** 置 true 时收起眼前的提示牌（弹窗出现时避免重叠） */
     var hideHint = false
+    /** 对着提示牌捏了一下 */
+    var tapHint = false
+    /** 单手摊开、掌心朝上已经保持的秒数（弹窗用） */
+    var palmUp = 0f; private set
     private val cleanups = ArrayList<() -> Unit>()      // 直接加到 content 里的东西（提示牌、水花）和手势追踪，离开花园时收走
     private var frameCb: Choreographer.FrameCallback? = null
 
@@ -224,7 +228,7 @@ object BlockLoader {
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
             val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
-            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.TASK + WalkHint.WALK, 32f, 12f).also { content.addEntity(it.entity) } else null
+            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.WELCOME, 30f).also { content.addEntity(it.entity) } else null
             cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
             var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
             /** 原地转身（左为正，弧度）；坐船时船头一起转 */
@@ -233,7 +237,7 @@ object BlockLoader {
             val swim = Swim(content, root); cleanups += { swim.dispose() }; var edge = 0L; var edgePrev = 0L; var walked = 0f; var foot = 1f; var lastRustle = 0L
             fun showHint(lines: List<String>) { hint?.let { h -> content.removeEntity(h.entity) }
                 hmd?.latestData?.hmdPose?.position?.let { hp -> hint = WalkHint(hp, headYawNow() ?: headYaw, lines).also { content.addEntity(it.entity) } } }
-            Interact.onPicked = { k, n -> showHint(listOf(if (k < n) "开出了一朵花　已拾起 $k / $n" else "花园重新焕发了生机　$n / $n", if (k < n) "继续寻找下一处暖光" else "谢谢你弯下腰，拾起了它们", if (k < n) "A flower bloomed · Look for the next warm light" else "The garden is alive again")) }
+            Interact.onPicked = { k, n -> showHint(listOf(if (k < n) "开出了一朵花　已拾起 $k / $n" else "花园重新焕发了生机　$n / $n", if (k < n) "还有 ${n - k} 件，在草木间等你" else "谢谢你弯下腰，拾起了它们", if (k < n) "A flower bloomed · ${n - k} more to find" else "The garden is alive again")) }
             fun startSwim(dx: Float, dy: Float) { swim.dive(pos[0], pos[1], pos[2] + eye, dx, dy); showHint(WalkHint.SWIM) }
             /** 自由移动：到边界时贴着边滑动，不会卡死；走到水边继续往前就跳下去游泳；坐船只在水面上走，遇岸贴着岸滑 */
             fun go(dx: Float, dy: Float, now: Long) {
@@ -317,8 +321,9 @@ object BlockLoader {
                         } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
                         if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
                         hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
+                        palmUp = hands.palmUp
                         if (hideHint) { hideHint = false; hint?.let { content.removeEntity(it.entity) }; hint = null }
-                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null } }
+                        hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, hands.touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
                     }
                     hmd?.latestData?.hmdPose?.position?.y?.let { y ->      // 坐下 / 站起超过 12 cm 时视角高度跟回来，小幅点头弯腰保留
                         val over = (y - headY) - (y - headY).coerceIn(-0.12f, 0.12f)

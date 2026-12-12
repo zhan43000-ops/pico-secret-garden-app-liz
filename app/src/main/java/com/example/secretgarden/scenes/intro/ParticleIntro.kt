@@ -69,7 +69,13 @@ object ParticleIntro {
     private val fresh = AtomicBoolean(false)
     private lateinit var buf: ByteBuffer
 
-    fun start(ctx: Context, parent: Entity) {
+    private var prepared = false
+    private lateinit var idx: ByteBuffer
+    /** 在后台提前读好粒子数据（第一章投影升起时调用），切换场景时就不用再等，中间不会黑屏 */
+    fun preload(ctx: Context) { if (!prepared) pool.execute { runCatching { prepare(ctx) }.onFailure { Log.e(TAG, "preload failed", it) } } }
+    @Synchronized private fun prepare(ctx: Context) {
+        if (prepared) return
+        val t0 = android.os.SystemClock.elapsedRealtime()
         val bytes = ctx.assets.open("intro/entry_particles.bin").use { it.readBytes() }
         val fb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
         data = FloatArray(fb.remaining()).also { fb.get(it) }
@@ -77,6 +83,16 @@ object ParticleIntro {
         wide = BooleanArray(n) { i -> val o = i * 10; val ax = data[o + 3] - data[o]; val ay = data[o + 4] - data[o + 1]; val az = data[o + 5] - data[o + 2]
             val tx = data[o] - EX; val tz = data[o + 2] - EZ; ax * ax + ay * ay + az * az > 0.25f * (tx * tx + tz * tz) + 0.3f }
         buf = ByteBuffer.allocateDirect(n * STRIDE).order(ByteOrder.nativeOrder())
+        idx = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()); for (i in 0 until n) idx.putInt(i)
+        val r = kotlin.random.Random(5); mr = FloatArray(NM * 4) { r.nextFloat() }
+        prepared = true
+        Log.i(TAG, "prepared $n points in ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+    }
+    /** 已经播放的时间（秒）：地铁投影的粒子据此决定何时淡出 */
+    val elapsed: Float get() = if (running) clock else 0f
+
+    fun start(ctx: Context, parent: Entity) {
+        prepare(ctx); fresh.set(false)
         writeRange(0, n, 0f, 0f, 0f)
         val desc = RawMeshDescriptorBuilder()
             .streamLayout(RawMeshStreamLayout(0, 0, STRIDE))
@@ -88,7 +104,7 @@ object ParticleIntro {
             .build()
         val raw = RawMesh.create(desc)
         raw.populateVertexBuffer(0) { dst -> dst.put(view()); true }
-        raw.populateIndicesBuffer { dst -> val ib = dst.order(ByteOrder.nativeOrder()); for (i in 0 until n) ib.putInt(i); true }
+        raw.populateIndicesBuffer { dst -> dst.put(idx.duplicate().also { it.rewind() }); true }
         val m = MeshResource.createWithRawMesh(raw, "intro_points")
         val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply { setApplyToneMapping(false); setOpacity(1f) }
         val e = Entity()
@@ -158,7 +174,6 @@ object ParticleIntro {
     private fun softDot(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
         for (y in 0 until 32) for (x in 0 until 32) { val d = kotlin.math.hypot(x - 15.5f, y - 15.5f) / 16f; val a = (1f - d).coerceIn(0f, 1f); b.setPixel(x, y, android.graphics.Color.argb((a * a * 255).toInt(), 255, 255, 255)) } }
     private fun startMotes(parent: Entity) {
-        val r = kotlin.random.Random(5); mr = FloatArray(NM * 4) { r.nextFloat() }
         motes = com.example.secretgarden.scenes.subway.QuadParticles(NM, softDot(), BlendingMode.ADD, Vector3(-20f, -10f, -20f), Vector3(30f, 20f, 20f), "intro_motes").also { parent.addChild(it.entity) }
     }
     private val mBusy = AtomicBoolean(false); private val mFresh = AtomicBoolean(false)

@@ -33,6 +33,20 @@ object SoundEngine {
     @Volatile var natureTarget = 0f
     /** 花园背景音（溪流、风、鸟鸣、舒缓的音乐） */
     @Volatile var gardenTarget = 0f
+    /** 白天地铁的音乐 */
+    @Volatile var dayTarget = 0f
+    @Volatile private var dayLoop: ShortArray? = null
+    private fun loadLoop(ctx: Context, asset: String): ShortArray {
+        val b = java.nio.ByteBuffer.wrap(ctx.assets.open(asset).use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.position(44); val s = ShortArray(b.remaining() / 2); b.asShortBuffer().get(s); return s
+    }
+    /** 回到白天地铁：后台读入音乐，读完即淡入 */
+    fun enterDay(ctx: Context) {
+        start(ctx); dayTarget = 0.9f
+        if (dayLoop == null) Thread({ runCatching { dayLoop = loadLoop(ctx, "audio/day_loop.wav"); Log.i(TAG, "day music ready") }.onFailure { Log.e(TAG, "day music failed", it) } }, "day-audio").start()
+    }
+    /** 限幅：小声原样通过，接近满幅时平滑压住，放大音乐也不会破音 */
+    private fun soft(x: Float): Float { val a = abs(x); return if (a < 0.6f) x else { val y = 0.6f + 0.4f * kotlin.math.tanh((a - 0.6f) / 0.4f); if (x < 0f) -y else y } }
     /** 0 = 正常，1 = 人在水下：所有声音变闷 */
     @Volatile var muffle = 0f
     /** 花园音效总音量 */
@@ -43,12 +57,11 @@ object SoundEngine {
 
     /** 进入花园：后台读入背景音和音效，读完即淡入 */
     fun enterGarden(ctx: Context, gain: Float) {
-        start(ctx); masterTarget = 0.9f; gardenTarget = gain
+        start(ctx); masterTarget = 0.9f; gardenTarget = gain; dayTarget = 0f
         if (gardenLoop == null) Thread({
             runCatching {
                 for (n in ctx.assets.list("audio/garden").orEmpty()) if (n != "garden_loop.wav") fx[n.removeSuffix(".wav")] = loadWav(ctx, "audio/garden/$n")
-                val b = java.nio.ByteBuffer.wrap(ctx.assets.open("audio/garden/garden_loop.wav").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                b.position(44); val s = ShortArray(b.remaining() / 2); b.asShortBuffer().get(s); gardenLoop = s
+                val s = loadLoop(ctx, "audio/garden/garden_loop.wav"); gardenLoop = s
                 Log.i(TAG, "garden audio ready: loop ${s.size / 2 / SR} s, ${fx.size} effects")
             }.onFailure { Log.e(TAG, "garden audio failed", it) }
         }, "garden-audio").start()
@@ -243,7 +256,7 @@ object SoundEngine {
         var brown = 0f
         val rumbleLp = Biquad.lowpass(140f); val midBp = Biquad.bandpass(420f, 0.6f); val hiHp = Biquad.highpass(3200f)
         val windBp = Biquad.bandpass(900f, 0.5f)
-        var master = 0f; var train = 1f; var nature = 0f; var garden = 0f; var muf = 0f; var ml = 0f; var mr = 0f; var loopAt = 0
+        var master = 0f; var train = 1f; var nature = 0f; var garden = 0f; var muf = 0f; var ml = 0f; var mr = 0f; var loopAt = 0; var dayAt = 0; var dayG = 0f; var lastLog = 0L
         val smooth = 1f - exp(-1f / (SR * 0.6f))
         var lfoPh = 0.0
         try {
@@ -277,11 +290,18 @@ object SoundEngine {
                         l += g[loopAt] / 32768f * garden; rr += g[loopAt + 1] / 32768f * garden
                         loopAt += 2; if (loopAt >= g.size) loopAt = 0
                     }
+                    dayLoop?.let { g ->
+                        dayG += (dayTarget - dayG) * smooth * 0.35f
+                        l += g[dayAt] / 32768f * dayG; rr += g[dayAt + 1] / 32768f * dayG
+                        dayAt += 2; if (dayAt >= g.size) dayAt = 0
+                    }
                     muf += (muffle - muf) * 0.0006f
                     if (muf > 0.001f) { val k = 1f - 0.955f * muf; ml += (l - ml) * k; mr += (rr - mr) * k; l = ml * (1f + muf * 0.5f); rr = mr * (1f + muf * 0.5f) } else { ml = l; mr = rr }
-                    out[f * 2] = (l * master).coerceIn(-1f, 1f); out[f * 2 + 1] = (rr * master).coerceIn(-1f, 1f)
+                    out[f * 2] = soft(l * master); out[f * 2 + 1] = soft(rr * master)
                 }
                 clock += frames
+                if (clock - lastLog > SR * 10L) { lastLog = clock; var e = 0f; for (x in out) e += x * x
+                    Log.i(TAG, "level %.1f dB garden=%.2f day=%.2f train=%.2f".format(db(sqrt(e / out.size)), garden, dayG, train)) }
                 track.write(out, 0, out.size, AudioTrack.WRITE_BLOCKING)
             }
         } catch (t: Throwable) {
@@ -291,5 +311,5 @@ object SoundEngine {
         }
     }
 
-    @Suppress("unused") private fun db(x: Float) = 20f * kotlin.math.log10(abs(x) + 1e-9f)
+    private fun db(x: Float) = 20f * kotlin.math.log10(abs(x) + 1e-9f)
 }

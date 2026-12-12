@@ -241,7 +241,11 @@ internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: I
         state = State.LEAVING; t = 0f; textPulse = 1f
     }
 
-    val finished: Boolean get() = state == State.LEAVING && t > LEAVE + 0.1f
+    /** 下一幕的粒子已经亮起：离场的粒子从这时起才慢慢淡出；在那之前一直飘着、转着，中间不会黑 */
+    fun handOff() { if (handT < 0f) handT = t }
+    private var handT = -1f
+    private val gone: Float get() = if (handT < 0f) 0f else ((t - handT) / 3.6f).coerceIn(0f, 1f)
+    val finished: Boolean get() = state == State.LEAVING && gone >= 1f
     val textReady: Boolean get() = state == State.ON || (state == State.RISING && t > 2.4f)
 
     fun tick(dt: Float, time: Float) {
@@ -290,9 +294,9 @@ internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: I
         if (!busy) {
             if (ready) { img.commit(); motes.commit(); ready = false }
             busy = true
-            val tm = time; val ri = rise; val bu = burst; val mo = moteOp
+            val tm = time; val ri = rise; val bu = burst; val mo = moteOp; val go = gone; val lt = if (state == State.LEAVING) t else 0f
             worker.execute {
-                try { updateImage(tm, ri, bu); updateMotes(tm, mo); ready = true }
+                try { updateImage(tm, ri, bu, go, lt); updateMotes(tm, mo); ready = true }
                 catch (e: Throwable) { android.util.Log.e("HoloProjection", "particle update failed", e) }
                 finally { busy = false }
             }
@@ -302,12 +306,12 @@ internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: I
         val fl = if (state == State.RISING || state == State.ON) c01((t - 1.2f) / 1.5f) else vis
         updateFlutter(time, fl)
         updateButterflies(time, fl)
-        if (state == State.LEAVING && t > LEAVE + 0.1f) { img.setVisible(false); motes.setVisible(false); flutter.setVisible(false) }
+        if (finished) { img.setVisible(false); motes.setVisible(false); flutter.setVisible(false) }
     }
 
     private fun ease(x: Float) = if (x < 0.5f) 4 * x * x * x else 1 - (-2 * x + 2).let { it * it * it } / 2
 
-    private fun updateImage(time: Float, rise: Float, burst: Float) {
+    private fun updateImage(time: Float, rise: Float, burst: Float, gone: Float, leaveT: Float) {
         val n = GX * GY
         for (i in 0 until n) {
             val u = pu[i]; val v = pv[i]
@@ -339,7 +343,7 @@ internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: I
             // 一部分掠过观者身边，一部分退向远处，拉开前后层次；外圈带一点旋转
             val far = r2 * r2 * 4.2f - 1.6f          // -1.6（远）.. 2.6（身后）
             val wide = 1f + 0.45f * abs(far)
-            val sw = bk * (1.1f - r3) * 0.9f; val ox = ((tx) * 2.8f + (r0 - 0.5f) * 2.0f) * wide; val oy = ((ty - (HY0 + HH * 0.5f)) * 2.8f + (r1 - 0.5f) * 1.4f) * wide
+            val sw = bk * (1.1f - r3) * 0.9f + 0.13f * leaveT * bk * (0.6f + 0.8f * r1); val ox = ((tx) * 2.8f + (r0 - 0.5f) * 2.0f) * wide; val oy = ((ty - (HY0 + HH * 0.5f)) * 2.8f + (r1 - 0.5f) * 1.4f) * wide
             px += (ox * cos(sw) - oy * sin(sw)) * bk
             py += (ox * sin(sw) * 0.5f + oy * cos(sw) + 0.2f) * bk
             pz += far * bk
@@ -349,7 +353,7 @@ internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: I
             val wh = Geo.smooth(burst * 1.6f)
             img.r[i] = (cr[i] + 0.07f * warm) * (1 - wh) + wh; img.g[i] = (cg[i] + 0.06f * warm) * (1 - wh) + wh; img.b[i] = (cb[i] + 0.02f * warm) * (1 - wh) + wh
             val alive = if (e > 0.001f) 1f else 0f
-            img.a[i] = (0.93f + 0.07f * sin(time * 2f + r0 * 50f)) * (0.3f + 0.7f * e) * alive * (1f - Geo.smooth((burst - 0.5f) / 0.5f)) *
+            img.a[i] = (0.93f + 0.07f * sin(time * 2f + r0 * 50f)) * (0.3f + 0.7f * e) * alive * (1f - 0.45f * Geo.smooth((burst - 0.5f) / 0.5f)) * (1f - Geo.smooth((gone * 1.5f - r0 * 0.5f))) *
                 (0.12f + 0.88f * edge) * (1f + (sin(PI.toFloat() * drift) - 1f) * loose) *
                 (0.6f + 0.4f * Geo.smooth(lumA[i] / 0.15f)) * 1.15f * (if (chapter == 2) 0.8f else 1f)
         }

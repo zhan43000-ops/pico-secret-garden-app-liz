@@ -114,6 +114,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     /** 整体下移，看画面时不用抬头：nearDrop = 双手 / 绘本 / 投影，carriageDrop = 车厢画面额外下移（m） */
     private var nearDrop = if (day) cfg.f("daySubway", "nearDrop", 0.17f) else cfg.f("subway", "nearDrop", 0.07f)
     private var carriageDrop = if (day) cfg.f("daySubway", "carriageDrop", 0.55f) else cfg.f("subway", "carriageDrop", 0.45f)
+    /** 车厢画面整体往前推远（m）：面前留出空间，不拥挤 */
+    private var carriageBack = if (day) cfg.f("daySubway", "carriageBack", 0.9f) else 0f
     private var offHeightT = 0f; private var settling = false      // 坐下 / 站起后，场景高度慢慢跟到新的眼睛高度
     private var slowFrame = false            // 卡顿帧之间头可能已经转了很多，不当作跳变
     private var lastYaw = 0f; private var lastHead: Vector3? = null
@@ -143,7 +145,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private var dark = 0f
     private lateinit var hintMat: UnlitMaterial
     private lateinit var hint: Entity
-    private val bookSpine = Vector3(0f, eyeY - 0.32f, -0.70f)
+    private val bookSpine = if (day) Vector3(0f, eyeY - 0.30f, -0.86f) else Vector3(0f, eyeY - 0.32f, -0.70f)
     private val u = Vector3(0f, cos(TILT), -sin(TILT))      // 书页"向上"方向（平放时后倾）
     private val n = Vector3(0f, sin(TILT), cos(TILT))       // 书页法线
 
@@ -215,7 +217,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     }
 
     /** 以眼睛为不动点缩放：正前方看到的构图不变，画面更大更远，头移动时更不容易露边 */
-    private fun poseCarriage() = Geo.pose(carriage, add(mul(eye, 1f - panoScale), Vector3(0f, -carriageDrop, 0f)), s = panoScale)
+    private fun poseCarriage() = Geo.pose(carriage, add(mul(eye, 1f - panoScale), Vector3(0f, -carriageDrop, -carriageBack)), s = panoScale)
 
     /** 头部水平朝向（弧度，向左转为正） */
     private fun yawOf(q: Quat): Float = atan2(2f * (q.x * q.z + q.w * q.y), 1f - 2f * (q.x * q.x + q.y * q.y))
@@ -267,6 +269,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             headZ = j.optDouble("headLimitZ", headZ.toDouble()).toFloat().coerceAtLeast(0f)
             nearDrop = j.optDouble("nearDrop", nearDrop.toDouble()).toFloat()
             carriageDrop = j.optDouble("carriageDrop", carriageDrop.toDouble()).toFloat()
+            carriageBack = j.optDouble("carriageBack", carriageBack.toDouble()).toFloat()
             poseCarriage()
             Log.i(TAG, "tune near=$nearDrop carriage=$carriageDrop panoScale=$panoScale head=$headX,$headY,$headZ")
         }.onFailure { Log.w(TAG, "bad tune file", it) }
@@ -570,6 +573,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         if (holo.state != HoloProjection.State.OFF) return
         if (holo.root.getParent() == null) root.addChild(holo.root)
         holo.rise(); SoundEngine.chapter()
+        if (!day) com.example.secretgarden.scenes.intro.ParticleIntro.preload(ctx)
         Log.i(TAG, "chapter ${if (day) 2 else 1} projection rising at t=$time")
     }
 
@@ -634,7 +638,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         for (m in outsideMats) m.setBaseColor(Color4(e, e, e, 1f))
         panoMat.setBaseColor(Color4(e, e, e, 1f)); surroundMat.setBaseColor(Color4(e, e, e, 1f))
         if (phase != Phase.EXIT && phase != Phase.DONE) {
-            SoundEngine.trainTarget = (if (day) 0.6f else 1f) * (1f - 0.5f * holo.dim)
+            SoundEngine.trainTarget = (if (day) 0.45f else 1f) * (1f - 0.5f * holo.dim)
+            if (day) SoundEngine.dayTarget = 0.9f
             SoundEngine.natureTarget = if (day) 0.6f + 0.4f * holo.dim else holo.dim
             if ((day || holo.dim > 0.5f) && time > nextChirp) { SoundEngine.chirp(); nextChirp = time + 1.4f + Random.nextFloat() * 3f }
         }
@@ -726,7 +731,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     }
 
     /** 地铁卸载后继续让投影粒子飘散（由 SceneDirector 每帧调用）；返回 true 表示已飘散完 */
-    fun tickLeftover(dt: Float): Boolean {
+    fun tickLeftover(dt: Float, nextVisible: Boolean): Boolean {
+        if (nextVisible) holo.handOff()
         time += dt
         holo.tick(dt.coerceIn(0f, 0.05f), time)
         return holo.finished

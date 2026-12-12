@@ -46,12 +46,12 @@ for q, ch in enumerate(([50, 57, 62, 66, 69], [47, 54, 62, 66, 73], [43, 50, 59,
     t = T(20); e = np.sin(np.pi * np.clip(t / 20, 0, 1)) ** 1.1
     for m in ch:
         for det, p in ((-.06, -.5), (.06, .5)):
-            f = hz(m + det); x = sum(np.sin(2 * np.pi * f * h * t + rng.uniform(0, 6)) / h ** 2.1 for h in (1, 2, 3)) * (1 + .15 * np.sin(2 * np.pi * rng.uniform(.08, .2) * t)); put(mix, x * e, q * 16, p, .0095); put(wet, x * e, q * 16, p, .006)
+            f = hz(m + det); x = sum(np.sin(2 * np.pi * f * h * t + rng.uniform(0, 6)) / h ** 2.1 for h in (1, 2, 3)) * (1 + .15 * np.sin(2 * np.pi * rng.uniform(.08, .2) * t)); put(mix, x * e, q * 16, p, .0125); put(wet, x * e, q * 16, p, .008)
     for k in range(7):
         if rng.random() < .25: continue
         m = int(rng.choice([m + 12 for m in ch[2:]] + [ch[-1] + 24 - 12])); t = T(3.5); f = hz(m)
         x = (np.sin(2 * np.pi * f * t) + .35 * np.sin(2 * np.pi * 2 * f * t) * np.exp(-t * 3) + .12 * np.sin(2 * np.pi * 4.1 * f * t) * np.exp(-t * 9)) * env(t, .006, .8)
-        at = q * 16 + 1.5 + k * 2 + rng.uniform(-.06, .06); p = rng.uniform(-.5, .5); put(mix, x, at, p, .020); put(wet, x, at, p, .022)
+        at = q * 16 + 1.5 + k * 2 + rng.uniform(-.06, .06); p = rng.uniform(-.5, .5); put(mix, x, at, p, .034); put(wet, x, at, p, .034)
 t = T(4.); ir = np.stack([band(len(t), 200, 5200) * np.exp(-t / .8) for _ in (0, 1)], 1); ir /= np.sqrt((ir ** 2).sum(0)); pad = np.zeros((N, 2)); pad[:len(ir)] = ir      # 圈状混响
 mix += np.fft.irfft(np.fft.rfft(wet, axis=0) * np.fft.rfft(pad, axis=0), N, axis=0) * .8
 save('garden_loop', mix, .62)
@@ -91,3 +91,21 @@ for k, m in enumerate((74, 78, 81, 86, 90, 93)):
     t = T(d - .13 * k - .02); f = hz(m); x = (np.sin(2 * np.pi * f * t) + .3 * np.sin(2 * np.pi * 2.76 * f * t) * np.exp(-t * 6) + .2 * np.sin(2 * np.pi * 2 * f * t)) * env(t, .008, .75); i = int(.13 * k * SR); o[i:i + len(x)] += x * (.9 - .07 * k)
 t = T(d); o += band(len(t), 4200, 8500) * np.sin(np.pi * np.clip(t / 1.6, 0, 1)) ** 2 * .07
 n2 = 2 * len(o); rv = np.fft.irfft(np.fft.rfft(o, n2) * np.fft.rfft(ir[:, 0], n2), n2)[:len(o)]; save('bloom', (o + rv * .8) * np.clip((d - t) / .8, 0, 1), .5)
+
+# ---------- 白天地铁的音乐：48 秒无缝循环，柔和的电钢琴分解和弦 + 高音旋律 ----------
+L = 48; N = L * SR; mix = np.zeros((N, 2)); wet = np.zeros((N, 2)); rng = np.random.default_rng(21)
+def key(m, d, soft=1.):
+    t = T(d); f = hz(m); return (np.sin(2 * np.pi * f * t + .9 * soft * np.sin(2 * np.pi * f * t) * np.exp(-t * 3)) + .18 * np.sin(2 * np.pi * 2 * f * t) * np.exp(-t * 4) + .05 * np.sin(2 * np.pi * 7 * f * t) * np.exp(-t * 18)) * env(t, .008, d * .3) * np.clip((d - t) / .2, 0, 1)
+CH = ([50, 57, 62, 66], [47, 54, 59, 62], [43, 50, 59, 62], [45, 52, 57, 61], [50, 57, 62, 66], [42, 54, 57, 61], [43, 50, 59, 62], [45, 52, 57, 64])
+ME = ((78, 0), (76, 2.25), (74, 3), (None, 0), (78, .75), (81, 1.5), (None, 0), (79, 0), (78, 1.5), (74, 3), (None, 0), (76, .75), (73, 3), (None, 0), (81, 0), (83, 1.5), (81, 3), (None, 0), (78, .75), (76, 2.25), (None, 0), (74, 0), (79, 2.25), (None, 0), (76, 0), (73, 2.25), (74, 4.5))
+for q, ch in enumerate(CH):
+    for k in range(8):
+        m = ch[(0, 1, 2, 3, 2, 3, 1, 2)[k]]; x = key(m, 3.); at = q * 6 + k * .75 + rng.uniform(-.015, .015); g = (.060 if k == 0 else .036) * rng.uniform(.85, 1.1); p = rng.uniform(-.35, .35); put(mix, x, at, p, g); put(wet, x, at, p, g * .5)
+    for m in ch[1:]:
+        t = T(8); put(mix, np.sin(2 * np.pi * hz(m) * t) * np.sin(np.pi * t / 8) ** 1.3, q * 6 - 1, rng.uniform(-.6, .6), .010)
+q = 0
+for m, b in ME:
+    if m is None: q += 1; continue
+    x = key(m, 3.6, .6); put(mix, x, q * 6 + b, .15, .050); put(wet, x, q * 6 + b, .15, .045)
+pad = np.zeros((N, 2)); pad[:len(ir)] = ir; mix += np.fft.irfft(np.fft.rfft(wet, axis=0) * np.fft.rfft(pad, axis=0), N, axis=0) * .8
+save('../day_loop', mix, .6)

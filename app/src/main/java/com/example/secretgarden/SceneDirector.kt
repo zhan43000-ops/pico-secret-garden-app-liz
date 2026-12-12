@@ -171,7 +171,7 @@ object SceneDirector {
         Log.i(TAG, "all litter picked -> popup")
         BlockLoader.hideHint = true
         SoundEngine.chapter()
-        popup = ReturnPopup(content, onReturn = { returnToSubway() }, onStay = {
+        popup = ReturnPopup(content, palmUp = { BlockLoader.palmUp }, onReturn = { returnToSubway() }, onStay = {
             popup = null
             scope.launch { delay((cfg.f("daySubway", "popupAgain", 60f) * 1000).toLong()); showPopup() }
         })
@@ -203,7 +203,7 @@ object SceneDirector {
         val s = SubwayScene(app, cfg, day = true)
         subway = s
         s.mount(content) { onChapter2(s) }
-        SoundEngine.trainTarget = 0.6f; SoundEngine.natureTarget = 0.6f; SoundEngine.masterTarget = 0.9f
+        SoundEngine.trainTarget = 0.45f; SoundEngine.natureTarget = 0.6f; SoundEngine.masterTarget = 0.9f; SoundEngine.enterDay(app)
         current = "subway"
         Log.i(TAG, "scene=day subway")
     }
@@ -214,6 +214,7 @@ object SceneDirector {
     fun onTap(e: Entity?) {
         if (isCage(e)) return
         popup?.let { if (it.onTap(e)) return }
+        if (e?.getName() == com.example.secretgarden.scenes.garden.WalkHint.NAME) { BlockLoader.tapHint = true; return }
         if (current == "subway") subway?.onTap(e)
         else if (e != null && Boat.isTarget(e)) BlockLoader.boatToggle = true   // 12-11 上/下叶子船
         else if (e != null && Interact.isTarget(e)) Interact.onTap(e)
@@ -228,12 +229,14 @@ object SceneDirector {
             s.unmount(content)
             subway = null
             Log.i(TAG, "subway unmounted -> intro")
-            mountGarden()
-            // 投影粒子继续向四周飘散、变白，和花园粒子开场的聚合叠在一起；飘完再收走
-            var last = android.os.SystemClock.elapsedRealtime()
+            // 投影粒子继续向四周飘散、变白、绕着观者转；花园的粒子亮起来之后它们才淡出，中间没有黑屏
+            val t0 = android.os.SystemClock.elapsedRealtime(); var last = t0; var logged = false
+            launch { mountGarden() }
             while (true) {
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (s.tickLeftover((now - last) / 1000f)) break
+                val lit = ParticleIntro.elapsed > 0.9f || now - t0 > 12000
+                if (lit && !logged) { logged = true; Log.i(TAG, "hand-off to garden particles after ${now - t0} ms") }
+                if (s.tickLeftover((now - last) / 1000f, lit)) break
                 last = now
                 delay(16)
             }
