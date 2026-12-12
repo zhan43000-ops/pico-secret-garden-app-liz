@@ -27,11 +27,20 @@ object Boat {
     const val EYE_ON_BOAT = 0.85f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
     /** seat: 0.55 m from the mast towards the bow (the sail y 5.66-6.25 stays behind the rider) */
     private const val SEAT = 0.55f
-    private const val BOARD_DIST = 2.5f
+    private const val BOARD_DIST = 4f
     private const val LEAVE_DIST = 1.8f
 
     private var boat: Entity? = null
     private var collider: Entity? = null
+    private var nearIcon: TapIcon? = null; private var farIcon: TapIcon? = null
+    /** 小船上方的图标：4 米内"捏一下 上船"，更远时提示走近 */
+    fun tickIcons(root: Entity, dt: Float, px: Float, py: Float) {
+        if (!ready) return
+        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", 0.36f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", 0.36f).also { farIcon = it }
+        val d = hypot(px - x, py - y); val k = if (d > 0.1f) minOf(0.7f, d * 0.4f) / d else 0f
+        val p = Vector3(x + (px - x) * k, z + 0.82f, -(y + (py - y) * k))
+        n.tick(dt, if (!riding && d < BOARD_DIST - 0.2f) p else null, px, -py); f.tick(dt, if (!riding && d >= BOARD_DIST - 0.2f && d < 9f) p else null, px, -py)
+    }
     private var q0: Quat = Quat.identity()
     /** boat centre = mast (Blender x, y); yaw (rad, CCW about Blender z): the bow points along (sin(-yaw)... ) i.e.
      *  bow direction = (-sin(yaw + PI), cos(yaw + PI)); at yaw 0 the bow is -y (south end, the mooring is north) */
@@ -40,9 +49,9 @@ object Boat {
     val ready get() = boat != null
 
     /** 离开花园：回到初始状态，下次进来重新 attach */
-    fun reset() { boat = null; collider = null; riding = false; yaw = 0f; x = 12.65f; y = 5.90f }
+    fun reset() { boat = null; collider = null; nearIcon = null; farIcon = null; riding = false; yaw = 0f; x = 12.65f; y = 5.90f }
 
-    fun isTarget(e: Entity?): Boolean = e != null && e == collider
+    fun isTarget(e: Entity?): Boolean = e != null && (e == collider || e == nearIcon?.entity)
 
     /** call after scene_visible.usdz was added to [root] */
     fun attach(scene: Entity, root: Entity) {
@@ -94,13 +103,16 @@ object Boat {
         return s
     }
 
+    /** 附近没有岸时从船上下到水里（之后由 Swim 接手） */
+    fun jumpOff() { riding = false; Log.i(TAG, "JUMP OFF at x=$x y=$y") }
+
     /** move the boat (and the rider) by (dx, dy) if the hull stays on water (centre and 1.0 m ahead of the move) */
     fun move(dx: Float, dy: Float): FloatArray? {
         val l = hypot(dx, dy).coerceAtLeast(1e-4f)
-        for ((ax, ay) in listOf(dx to dy, dx to 0f, 0f to dy)) {
-            if (ax == 0f && ay == 0f) continue
-            val nx = x + ax; val ny = y + ay; val la = hypot(ax, ay).coerceAtLeast(1e-4f)
-            if (!WalkMap.water(nx, ny) || !WalkMap.water(nx + ax / la * 1.0f, ny + ay / la * 1.0f)) continue
+        for (deg in intArrayOf(0, 20, -20, 40, -40, 60, -60, 75, -75)) {          // 正前方是岸就贴着岸偏一点滑过去
+            val a = Math.toRadians(deg.toDouble()); val c = Math.cos(a).toFloat(); val s = Math.sin(a).toFloat()
+            val ax = c * dx - s * dy; val ay = s * dx + c * dy; val nx = x + ax; val ny = y + ay
+            if (!WalkMap.water(nx, ny) || !WalkMap.water(nx + ax / l * 1.0f, ny + ay / l * 1.0f)) continue
             x = nx; y = ny; place(); return rider()
         }
         return null

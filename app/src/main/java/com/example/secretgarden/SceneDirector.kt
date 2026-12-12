@@ -149,10 +149,16 @@ object SceneDirector {
     private suspend fun mountGarden() {
         current = "intro"
         BlockLoader.eye = cfg.f("garden", "eyeHeight", BlockLoader.eye)
+        BlockLoader.paddleSpeed = cfg.f("garden", "paddleSpeed", BlockLoader.paddleSpeed)
+        BlockLoader.paddleBoatSpeed = cfg.f("garden", "paddleBoatSpeed", BlockLoader.paddleBoatSpeed)
         BlockLoader.waterDrop = cfg.f("garden", "waterDrop", BlockLoader.waterDrop)
+        // 花园一开始（粒子还在聚合时）背景音就淡入，地铁声淡出
+        SoundEngine.fxGain = cfg.f("garden", "fxGain", 1f)
+        SoundEngine.trainTarget = 0f; SoundEngine.natureTarget = 0f; SoundEngine.enterGarden(app, cfg.f("garden", "musicGain", 0.8f))
         GardenScene.mount(app, content) {
             current = "garden"; Log.i(TAG, "scene=garden")
-            Interact.onAllPicked = { scope.launch { delay(1200); showPopup() } }
+            // 先让"花园重新焕发了生机"停留几秒，再弹窗
+            Interact.onAllPicked = { scope.launch { delay(4500); showPopup() } }
         }
         sky?.let { runCatching { content.removeEntity(it) } }; sky = null   // 花园有自己的天空
     }
@@ -163,7 +169,7 @@ object SceneDirector {
     private fun showPopup() {
         if (current != "garden" || popup != null || switching) return
         Log.i(TAG, "all litter picked -> popup")
-        SoundEngine.start(app); SoundEngine.trainTarget = 0f; SoundEngine.natureTarget = 0.4f; SoundEngine.masterTarget = 0.9f
+        BlockLoader.hideHint = true
         SoundEngine.chapter()
         popup = ReturnPopup(content, onReturn = { returnToSubway() }, onStay = {
             popup = null
@@ -177,6 +183,7 @@ object SceneDirector {
         if (switching || current != "garden") return
         switching = true; current = "returning"
         scope.launch {
+            SoundEngine.gardenTarget = 0f; SoundEngine.muffle = 0f
             val fade = FadeSphere(content)
             fade.run(1f, 1.4f)
             popup?.close(); popup = null
@@ -230,7 +237,6 @@ object SceneDirector {
                 last = now
                 delay(16)
             }
-            SoundEngine.masterTarget = 0f
             runCatching { content.removeEntity(s.overlay) }; runCatching { s.overlay.destroy(true) }
             switching = false
         }

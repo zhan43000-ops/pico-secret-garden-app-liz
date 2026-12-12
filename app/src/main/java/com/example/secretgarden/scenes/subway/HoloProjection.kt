@@ -72,7 +72,7 @@ internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: I
 
     // ---------- 1) 画面粒子 ----------
     private val img = QuadParticles(GX * GY, dotTex(64, 0.36f), BlendingMode.TRANSPARENT,
-        Vector3(-3f, -0.6f, -1.2f), Vector3(3f, 2.6f, 2.6f), "holo_img")
+        Vector3(-6f, -3f, -5f), Vector3(6f, 4f, 4f), "holo_img")
     private val pu = FloatArray(GX * GY); private val pv = FloatArray(GX * GY)
     private val rr = FloatArray(GX * GY * 4)
     private val cr = FloatArray(GX * GY); private val cg = FloatArray(GX * GY); private val cb = FloatArray(GX * GY)
@@ -336,9 +336,13 @@ internal class HoloProjection(ctx: Context, emitX: Float, private val chapter: I
             var pz = sz + (tz - sz) * e + sin(ang) * 0.12f * se
             // 离场：画面像一阵风一样散开，向四周和观者身边飘去，并渐渐变成花园粒子开场那种白色光点
             val bk = 1f - (1f - burst).let { it * it * it }
-            px += ((tx) * 2.4f + (r0 - 0.5f) * 1.4f) * bk
-            py += ((ty - (HY0 + HH * 0.5f)) * 2.6f + (r1 - 0.5f) * 0.9f + 0.25f) * bk
-            pz += (0.4f + r2 * 1.8f) * bk
+            // 一部分掠过观者身边，一部分退向远处，拉开前后层次；外圈带一点旋转
+            val far = r2 * r2 * 4.2f - 1.6f          // -1.6（远）.. 2.6（身后）
+            val wide = 1f + 0.45f * abs(far)
+            val sw = bk * (1.1f - r3) * 0.9f; val ox = ((tx) * 2.8f + (r0 - 0.5f) * 2.0f) * wide; val oy = ((ty - (HY0 + HH * 0.5f)) * 2.8f + (r1 - 0.5f) * 1.4f) * wide
+            px += (ox * cos(sw) - oy * sin(sw)) * bk
+            py += (ox * sin(sw) * 0.5f + oy * cos(sw) + 0.2f) * bk
+            pz += far * bk
             img.x[i] = px; img.y[i] = py; img.z[i] = pz
             img.size[i] = 0.0105f * (0.92f + 0.22f * r1 + (1f - e) * 0.6f + loose * 0.4f) * (1f + burst * 0.6f)
             val warm = 1f - e

@@ -111,6 +111,9 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private var headZ = cfg.f("subway", "headLimitZ", 0.2f)
     private var origin = Vector3(0f, 0f, 0f)
     private var sceneYaw = 0f                // 场景正面朝向 = 睁眼前用户面朝的方向
+    /** 整体下移，看画面时不用抬头：nearDrop = 双手 / 绘本 / 投影，carriageDrop = 车厢画面额外下移（m） */
+    private val nearDrop = cfg.f("subway", "nearDrop", 0.07f)
+    private var carriageDrop = cfg.f("subway", "carriageDrop", 0.45f)
     private var slowFrame = false            // 卡顿帧之间头可能已经转了很多，不当作跳变
     private var lastYaw = 0f; private var lastHead: Vector3? = null
     private var anchor: Vector3? = null      // 睁眼前最后一刻的头部位置
@@ -160,6 +163,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private var freeT = 0f
     private var announced = false
     private var lockAt = -1f
+    private var awayT = 0f; private var tickT = 0f      // 用户背对场景多久了（先启动 app 后戴头显时，画面会落在背后）
     private var bookT = -1f
     private var bookOpened = false
     private var tilt = READ_TILT
@@ -210,7 +214,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     }
 
     /** 以眼睛为不动点缩放：正前方看到的构图不变，画面更大更远，头移动时更不容易露边 */
-    private fun poseCarriage() = Geo.pose(carriage, mul(eye, 1f - panoScale), s = panoScale)
+    private fun poseCarriage() = Geo.pose(carriage, add(mul(eye, 1f - panoScale), Vector3(0f, -carriageDrop, 0f)), s = panoScale)
 
     /** 头部水平朝向（弧度，向左转为正） */
     private fun yawOf(q: Quat): Float = atan2(2f * (q.x * q.z + q.w * q.y), 1f - 2f * (q.x * q.x + q.y * q.y))
@@ -223,7 +227,11 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         val l = lastHead
         val jumped = l != null && !slowFrame && (Geo.len(Geo.sub(h, l)) > 0.3f || abs(wrap(yaw - lastYaw)) > 0.5f)
         // 闭眼时一直对准当前头部位置和朝向（刚戴上、坐下还在调整），睁眼后固定
-        if (anchor == null || jumped || (phase == Phase.EYES && phaseT < eyesClosed)) {
+        val dtA = (time - tickT).coerceIn(0f, 0.1f); tickT = time
+        awayT = if (abs(wrap(yaw - sceneYaw)) > 1.3f && abs(wrap(yaw - lastYaw)) < 0.02f) awayT + dtA else if (abs(wrap(yaw - sceneYaw)) < 1.1f) 0f else awayT
+        val behind = awayT > 1.5f          // 看向 75 度以外并停住 1.5 秒：把场景转到用户正面
+        if (behind) { awayT = 0f; Log.i(TAG, "facing away -> recentered, yaw=%.0f".format(Math.toDegrees(yaw.toDouble()))) }
+        if (anchor == null || jumped || behind || (phase == Phase.EYES && phaseT < eyesClosed)) {
             anchor = Vector3(h.x, h.y, h.z); sceneYaw = yaw
             if (jumped) Log.i(TAG, "head pose jumped -> recentered, yaw=%.0f".format(Math.toDegrees(yaw.toDouble())))
         }
@@ -235,7 +243,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         val ex = over(c * dx - sn * dz, headX); val ez = over(sn * dx + c * dz, headZ)
         base = Vector3(
             origin.x + a.x + c * ex + sn * ez,
-            origin.y + a.y - eyeY + over(h.y - a.y, headY),
+            origin.y + a.y - eyeY - nearDrop + over(h.y - a.y, headY),
             origin.z + a.z - sn * ex + c * ez)
     }
 
@@ -460,7 +468,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     /** open 0..1：眼睛睁开程度；q 为头显朝向（null 时朝前） */
     private fun poseLids(open: Float, q: Quat?) {
         // 眼皮挂在已转向的 overlay 下，先抵消场景朝向再跟头
-        Geo.pose(lids, eye, if (q != null) Quat(Vector3(0f, 1f, 0f), -sceneYaw).times(q) else Quat(Vector3(0f, 1f, 0f), 0f))
+        Geo.pose(lids, add(eye, Vector3(0f, nearDrop, 0f)), if (q != null) Quat(Vector3(0f, 1f, 0f), -sceneYaw).times(q) else Quat(Vector3(0f, 1f, 0f), 0f))
         val gap = open * 0.62f                           // 0.25 m 处，0.62 已超出视野
         Geo.pose(lidTop, Vector3(0f, gap - 0.02f, -0.25f))
         Geo.pose(lidBottom, Vector3(0f, -gap + 0.02f, -0.25f))

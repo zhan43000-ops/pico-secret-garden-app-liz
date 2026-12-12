@@ -38,14 +38,26 @@ object Interact {
     private var job: kotlinx.coroutines.Job? = null
 
     /** 离开花园：停掉调试轮询，清空状态（实体随花园根实体一起销毁） */
-    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null }
+    fun stop() { job?.cancel(); job = null; items.clear(); byCollider.clear(); onAllPicked = null; onPicked = null; icon = null; iconItem = null }
 
     private val items = ArrayList<Item>()
     private var total = 0
     private val byCollider = HashMap<Entity, Item>()
 
     /** used by the tap detector: only our trash colliders are tap targets */
-    fun isTarget(e: Entity?): Boolean = e != null && byCollider[e]?.picked == false
+    fun isTarget(e: Entity?): Boolean = e != null && (byCollider[e]?.picked == false || (e == icon?.entity && iconItem?.picked == false))
+
+    /** 捡起一件后回调（已捡数, 总数） */
+    var onPicked: ((Int, Int) -> Unit)? = null
+    private var icon: TapIcon? = null; private var iconItem: Item? = null
+    /** 最近的一件垃圾（3 米内）上方显示"捏一下 拾起" */
+    fun tickIcon(root: Entity, dt: Float, px: Float, py: Float) {
+        val ic = icon ?: TapIcon(root, "捏一下 · 拾起", 0.26f).also { icon = it }
+        fun d(i: Item) = Geo.tf(i.collider).position.let { kotlin.math.hypot(it.x - px, it.z + py) }
+        val n = items.filter { !it.picked }.minByOrNull { d(it) }?.takeIf { d(it) < 3f }
+        if (n != null) iconItem = n
+        ic.tick(dt, n?.let { Geo.tf(it.collider).position.let { c -> Vector3(c.x, c.y + 0.42f, c.z) } }, px, -py)
+    }
 
     private fun v(a: org.json.JSONArray) = Vector3(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat())
 
@@ -107,8 +119,14 @@ object Interact {
     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
 
     fun onTap(e: Entity?) {
-        val it = e?.let { byCollider[it] } ?: return
+        val it = (if (e != null && e == icon?.entity) iconItem else e?.let { byCollider[it] }) ?: return
         pick(it, "tap")
+    }
+
+    /** 直接伸手抓：捏合位置（花园坐标）附近 35 cm 内有垃圾就捡起来 */
+    fun grabAt(p: Vector3) {
+        val it = items.filter { x -> !x.picked }.minByOrNull { x -> Geo.len(Geo.sub(Geo.tf(x.collider).position, p)) } ?: return
+        if (Geo.len(Geo.sub(Geo.tf(it.collider).position, p)) < 0.35f) pick(it, "grab")
     }
 
     private fun pick(it: Item, how: String) {
@@ -117,6 +135,7 @@ object Interact {
         it.collider.components.remove(HoverEffectComponent::class.java)
         it.collider.components.remove(InteractableComponent::class.java)
         Log.i(TAG, "PICK T${it.id} by $how (order ${it.order}); picked=${items.count { x -> x.picked }}/${items.size} next=${next()}")
+        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, 0.5f) }     // 拨开枝叶 → 拾起 → 开花
         scope.launch {
             // trash shrinks away (0.4 s); splats cannot be scaled through the root, so they are just hidden
             val tr = it.trash
@@ -139,7 +158,7 @@ object Interact {
                 fc?.setScaleVector(Vector3(s, s, s)); delay(33)
             }
             fc?.setScaleVector(Vector3(1f, 1f, 1f))
-            Log.i(TAG, "FLOWER T${it.id} grown")
+            Log.i(TAG, "FLOWER T${it.id} grown"); onPicked?.invoke(items.count { x -> x.picked }, items.size)
             it.done = true; checkAll()
         }
     }
