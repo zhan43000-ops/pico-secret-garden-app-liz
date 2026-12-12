@@ -224,7 +224,7 @@ object BlockLoader {
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
             val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
-            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.TASK, 8f, WalkHint.WALK).also { content.addEntity(it.entity) } else null
+            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.TASK + WalkHint.WALK, 32f, 12f).also { content.addEntity(it.entity) } else null
             cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
             var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
             /** 原地转身（左为正，弧度）；坐船时船头一起转 */
@@ -318,7 +318,7 @@ object BlockLoader {
                         if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
                         hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
                         if (hideHint) { hideHint = false; hint?.let { content.removeEntity(it.entity) }; hint = null }
-                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null; h.then?.let { n -> showHint(n) } } }
+                        hint?.let { h -> if (!h.tick(dt, abs(pw) > 0.2f)) { content.removeEntity(h.entity); hint = null } }
                     }
                     hmd?.latestData?.hmdPose?.position?.y?.let { y ->      // 坐下 / 站起超过 12 cm 时视角高度跟回来，小幅点头弯腰保留
                         val over = (y - headY) - (y - headY).coerceIn(-0.12f, 0.12f)

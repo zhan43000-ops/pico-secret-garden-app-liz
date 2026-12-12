@@ -101,7 +101,7 @@ object Interact {
             while (true) {        // debug hook: simulated tap
                 delay(500)
                 val f = java.io.File(ext, "pick")
-                if (f.exists()) { val id = f.readText().trim().toIntOrNull(); f.delete(); items.firstOrNull { it.id == id }?.let { pick(it, "debug") } }
+                if (f.canRead()) { val id = runCatching { f.readText().trim().toIntOrNull() }.getOrNull(); f.delete(); items.firstOrNull { it.id == id }?.let { pick(it, "debug") } }
             }
         }
     }

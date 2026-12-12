@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import com.example.secretgarden.audio.SoundEngine
+import com.example.secretgarden.scenes.garden.TapIcon
 import com.example.secretgarden.scenes.subway.Geo
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.CollisionComponent
@@ -48,7 +49,7 @@ internal class HeadPose {
 
 /** 垃圾全部捡完后的弹窗：面向用户浮在眼前约 1 m，转身走开时会慢慢跟过来 */
 internal class ReturnPopup(private val content: SpatialViewContent, private val onReturn: () -> Unit, private val onStay: () -> Unit) {
-    private companion object { const val W = 1200; const val H = 720; const val WM = 0.66f; const val DIST = 0.95f }
+    private companion object { const val W = 1200; const val H = 790; const val WM = 0.66f; const val DIST = 0.95f }
     private val head = HeadPose()
     private val root = Entity().also { it.setName("return_popup") }
     private val mat: UnlitMaterial
@@ -68,33 +69,27 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         content.addEntity(root)
     }
 
-    private val RET get() = RectF(90f, 500f, 650f, 640f)
-    private val STAY get() = RectF(700f, 500f, 1110f, 640f)
+    private val RET get() = RectF(168f, 396f, 552f, 780f)
+    private val STAY get() = RectF(648f, 396f, 1032f, 780f)
 
     private fun button(name: String, r: RectF) {
         val e = Entity(); e.setName(name)
         Geo.pose(e, Vector3((r.centerX() - W / 2f) * px, -(r.centerY() - H / 2f) * px, 0.012f))
-        e.components.set(CollisionComponent(listOf(ShapeResource.createBox(Vector3(r.width() * px, r.height() * px * 1.15f, 0.03f))), PhysicsMaterialResource()))
+        e.components.set(CollisionComponent(listOf(ShapeResource.createBox(Vector3(r.width() * px, r.height() * px, 0.03f))), PhysicsMaterialResource()))
         e.components.set(InteractableComponent()); e.components.set(HoverEffectComponent())
         root.addChild(e)
     }
 
+    /** 样式和花园里的提示牌、"捏一下 · 拾起"图标一致 */
     private fun draw(): Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { b ->
         val c = Canvas(b); val song = Typeface.create("serif", Typeface.NORMAL)
-        fun p(col: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col }
-        val box = RectF(10f, 10f, W - 10f, H - 10f)
-        c.drawRoundRect(box, 56f, 56f, p(0xF5F7F1E1.toInt()))                                  // 绘本纸色
-        c.drawRoundRect(RectF(34f, 34f, W - 34f, H - 34f), 40f, 40f, p(0xFF7E946F.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 4f })
-        fun line(s: String, y: Float, size: Float, col: Int, bold: Boolean = false, x: Float = W / 2f) = c.drawText(s, x, y, p(col).apply {
-            typeface = if (bold) Typeface.create(song, Typeface.BOLD) else song; textSize = size; textAlign = Paint.Align.CENTER })
-        line("花园重新焕发了生机", 176f, 84f, 0xFF33452F.toInt(), true)
-        line("The garden is alive again", 238f, 42f, 0xFF6B7B62.toInt())
-        line("被遗落的东西都已拾起，列车正在等你回去。", 344f, 50f, 0xFF40503B.toInt())
-        line("Everything left behind has been picked up. Your train is waiting.", 402f, 33f, 0xFF6B7B62.toInt())
-        c.drawRoundRect(RET, 70f, 70f, p(0xFF4F7048.toInt()))
-        line("回到地铁", RET.centerY() + 4f, 58f, 0xFFFFFFFF.toInt(), true, RET.centerX()); line("Back to the train", RET.centerY() + 46f, 30f, 0xFFE4EEDC.toInt(), false, RET.centerX())
-        c.drawRoundRect(STAY, 70f, 70f, p(0xFF7E946F.toInt()).apply { style = Paint.Style.STROKE; strokeWidth = 4f })
-        line("再逛逛", STAY.centerY() + 4f, 58f, 0xFF40503B.toInt(), false, STAY.centerX()); line("Stay a while", STAY.centerY() + 46f, 30f, 0xFF6B7B62.toInt(), false, STAY.centerX())
+        c.drawRoundRect(RectF(0f, 0f, W.toFloat(), 350f), 90f, 90f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3122016.toInt() })
+        fun line(s: String, y: Float, size: Float, alpha: Int = 255) = c.drawText(s, W / 2f, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = -1; this.alpha = alpha; typeface = song; textSize = size; textAlign = Paint.Align.CENTER })
+        line("花园重新焕发了生机", 112f, 72f)
+        line("被遗落的东西都已拾起，列车正在等你回去", 204f, 52f)
+        line("The garden is alive again · Your train is waiting", 288f, 38f, 215)
+        for ((r, label) in listOf(RET to "捏一下 · 回到地铁", STAY to "捏一下 · 再逛逛")) { c.save(); c.translate(r.left, r.top); TapIcon.draw(c, label); c.restore() }
     }
 
     fun tick(dt0: Float) {
