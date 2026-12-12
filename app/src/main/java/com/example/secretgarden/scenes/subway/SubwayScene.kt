@@ -105,6 +105,9 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     private var headY = cfg.f("subway", "headLimitY", 0.2f)
     private var headZ = cfg.f("subway", "headLimitZ", 0.2f)
     private var origin = Vector3(0f, 0f, 0f)
+    private var sceneYaw = 0f                // 场景正面朝向 = 睁眼前用户面朝的方向
+    private var slowFrame = false            // 卡顿帧之间头可能已经转了很多，不当作跳变
+    private var lastYaw = 0f; private var lastHead: Vector3? = null
     private var anchor: Vector3? = null      // 睁眼前最后一刻的头部位置
     private var tuneT = 0f; private var tuneText = ""; private var headLogT = 0f
     private lateinit var refl: ReflectionHead
@@ -173,7 +176,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
         startHands()
         val pose = withTimeoutOrNull(3000) { runCatching { hmd.dataFlow.first { it.hmdPose.position.y > 0.3f }.hmdPose.position }.getOrNull() }
         Log.i(TAG, "mounted; HMD position=$pose origin=$o")
-        if (pose != null) { anchor = Vector3(pose.x, pose.y, pose.z); followHead(pose); applyPose() }
+        if (pose != null) { followHead(pose, runCatching { hmd.latestData?.hmdPose?.rotation }.getOrNull()); applyPose() }
         SoundEngine.trainTarget = 1f; SoundEngine.natureTarget = 0f
         SoundEngine.start(ctx)
     }
@@ -194,16 +197,31 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     /** 以眼睛为不动点缩放：正前方看到的构图不变，画面更大更远，头移动时更不容易露边 */
     private fun poseCarriage() = Geo.pose(carriage, mul(eye, 1f - panoScale), s = panoScale)
 
-    private fun followHead(h: Vector3) {
+    /** 头部水平朝向（弧度，向左转为正） */
+    private fun yawOf(q: Quat): Float = atan2(2f * (q.x * q.z + q.w * q.y), 1f - 2f * (q.x * q.x + q.y * q.y))
+    private fun wrap(a: Float): Float { val t = 2f * PI.toFloat(); return a - t * floor((a + PI.toFloat()) / t) }
+
+    private fun followHead(h: Vector3, q: Quat?) {
         if (anchor == null && h.y < 0.3f) return
-        // 闭眼时一直以当前头部位置为准（刚戴上、坐下还在调整），睁眼后固定
-        if (anchor == null || (phase == Phase.EYES && phaseT < eyesClosed)) anchor = Vector3(h.x, h.y, h.z)
+        val yaw = if (q != null) yawOf(q) else lastYaw
+        // 长按手柄 / 系统重新定位时坐标会瞬间跳变：重新对准用户正面
+        val l = lastHead
+        val jumped = l != null && !slowFrame && (Geo.len(Geo.sub(h, l)) > 0.3f || abs(wrap(yaw - lastYaw)) > 0.5f)
+        // 闭眼时一直对准当前头部位置和朝向（刚戴上、坐下还在调整），睁眼后固定
+        if (anchor == null || jumped || (phase == Phase.EYES && phaseT < eyesClosed)) {
+            anchor = Vector3(h.x, h.y, h.z); sceneYaw = yaw
+            if (jumped) Log.i(TAG, "head pose jumped -> recentered, yaw=%.0f".format(Math.toDegrees(yaw.toDouble())))
+        }
+        lastHead = Vector3(h.x, h.y, h.z); lastYaw = yaw
         val a = anchor!!
         fun over(d: Float, lim: Float) = d - d.coerceIn(-lim, lim)
+        // 在场景自己的左右 / 前后方向上限制活动范围
+        val c = cos(sceneYaw); val sn = sin(sceneYaw); val dx = h.x - a.x; val dz = h.z - a.z
+        val ex = over(c * dx - sn * dz, headX); val ez = over(sn * dx + c * dz, headZ)
         base = Vector3(
-            origin.x + a.x + over(h.x - a.x, headX),
+            origin.x + a.x + c * ex + sn * ez,
             origin.y + a.y - eyeY + over(h.y - a.y, headY),
-            origin.z + a.z + over(h.z - a.z, headZ))
+            origin.z + a.z - sn * ex + c * ez)
     }
 
     /** 真机实时调参：files/tune 写入 JSON，如 {"panoScale":1.6,"headLimitX":0.3}，半秒内生效 */
@@ -226,8 +244,9 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     private fun applyPose() {
         val sway = Vector3(0.003f * sin(time * 0.61f) + lean * 0.003f, bumpY * 0.8f, 0f)
         val p = add(base, shift, sway)
-        Geo.pose(root, p, Quat(Vector3(0f, 0f, 1f), lean * 0.003f))
-        Geo.pose(overlay, add(base, shift))
+        val face = Quat(Vector3(0f, 1f, 0f), sceneYaw)
+        Geo.pose(root, p, face.times(Quat(Vector3(0f, 0f, 1f), lean * 0.003f)))
+        Geo.pose(overlay, add(base, shift), face)
     }
 
     // ---------------- 搭建 ----------------
@@ -370,7 +389,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
 
     /** open 0..1：眼睛睁开程度；q 为头显朝向（null 时朝前） */
     private fun poseLids(open: Float, q: Quat?) {
-        Geo.pose(lids, eye, q ?: Quat(Vector3(0f, 1f, 0f), 0f))
+        // 眼皮挂在已转向的 overlay 下，先抵消场景朝向再跟头
+        Geo.pose(lids, eye, if (q != null) Quat(Vector3(0f, 1f, 0f), -sceneYaw).times(q) else Quat(Vector3(0f, 1f, 0f), 0f))
         val gap = open * 0.62f                           // 0.25 m 处，0.62 已超出视野
         Geo.pose(lidTop, Vector3(0f, gap - 0.02f, -0.25f))
         Geo.pose(lidBottom, Vector3(0f, -gap + 0.02f, -0.25f))
@@ -469,13 +489,14 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
     fun tick(dt0: Float) {
         if (!built) return
         val dt = dt0.coerceIn(0f, 0.05f)
+        slowFrame = dt0 > 0.05f
         time += dt; phaseT += dt
         trainMotion(dt)
         pollTune(dt)
         runCatching { hmd.latestData?.hmdPose?.position }.getOrNull()?.let { h ->
-            followHead(h)
+            followHead(h, runCatching { hmd.latestData?.hmdPose?.rotation }.getOrNull())
             headLogT += dt
-            if (headLogT > 2f) { headLogT = 0f; anchor?.let { a -> Log.i(TAG, "head offset x=%.2f y=%.2f z=%.2f".format(h.x - a.x, h.y - a.y, h.z - a.z)) } }
+            if (headLogT > 2f) { headLogT = 0f; anchor?.let { a -> Log.i(TAG, "head offset x=%.2f y=%.2f z=%.2f sceneYaw=%.0f headYaw=%.0f".format(h.x - a.x, h.y - a.y, h.z - a.z, Math.toDegrees(sceneYaw.toDouble()), Math.toDegrees(lastYaw.toDouble()))) } }
         }
         applyPose()
 
@@ -485,7 +506,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig) {
             val fx = -2f * (q.x * q.z + q.w * q.y); val fz = -(1f - 2f * (q.x * q.x + q.y * q.y)); val fy = -2f * (q.y * q.z - q.w * q.x)
             val yawLeft = Math.toDegrees(atan2(-fx, -fz).toDouble()).toFloat()
             val pitchUp = Math.toDegrees(asin(fy.coerceIn(-1f, 1f).toDouble())).toFloat()
-            refl.tick(dt, -yawLeft, pitchUp)
+            refl.tick(dt, -Math.toDegrees(wrap(Math.toRadians(yawLeft.toDouble()).toFloat() - sceneYaw).toDouble()).toFloat(), pitchUp)
         } else refl.tick(dt, 0f, 0f)
 
         updateDust()
