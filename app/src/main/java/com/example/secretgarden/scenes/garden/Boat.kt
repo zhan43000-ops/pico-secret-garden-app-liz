@@ -24,7 +24,7 @@ import kotlin.math.hypot
 object Boat {
     private const val TAG = "GardenBoat"
     const val BOAT_SPEED = 1.8f          // m/s (walking is 0.6 m/s)
-    const val EYE_ON_BOAT = 1.08f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
+    const val EYE_ON_BOAT = 0.85f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
     /** seat: 0.55 m from the mast towards the bow (the sail y 5.66-6.25 stays behind the rider) */
     private const val SEAT = 0.55f
     private const val BOARD_DIST = 2.5f
@@ -72,7 +72,7 @@ object Boat {
     private fun bow(): FloatArray = floatArrayOf(kotlin.math.sin(yaw), -kotlin.math.cos(yaw))
     private fun yawFor(tan: FloatArray): Float { val l = hypot(tan[0], tan[1]).coerceAtLeast(1e-4f); return atan2(tan[0] / l, -tan[1] / l) }
     /** rider pose: x, y, ground z (eye = z + 0.9), heading x, y */
-    private fun rider(): FloatArray { val b = bow(); return floatArrayOf(x + b[0] * SEAT, y + b[1] * SEAT, EYE_ON_BOAT - 0.9f, b[0], b[1]) }
+    private fun rider(): FloatArray { val b = bow(); return floatArrayOf(x + b[0] * SEAT, y + b[1] * SEAT, EYE_ON_BOAT - BlockLoader.eye, b[0], b[1]) }
 
     /** board: the boat keeps its heading, the rider sits facing the bow. Null if too far */
     fun board(px: Float, py: Float): FloatArray? {

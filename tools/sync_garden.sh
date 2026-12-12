@@ -15,8 +15,14 @@ CONTENT="$SRC/app/src/main/java/com/example/gardenloadtest/p3a91c5e2/content"
 mkdir -p "$A/garden" "$A/intro" "$ROOT/garden-extra/assets_off" "$K/garden" "$K/intro"
 
 # 资源（rsync 只读取源端；--delete 只作用于本仓库的目标目录）
-rsync -a --delete --exclude entry_particles.bin "$SRC/app/src/main/assets/" "$A/garden/"
-cp -p "$SRC/app/src/main/assets/entry_particles.bin" "$A/intro/entry_particles.bin"
+# bird / creekbrush 两块高斯放到 garden-src/，合并精简后才进 App（见 tools/build_garden_merged.py）；
+# garden.spz、blocks.json、sky_dome.jpg、trash0[12].bin、entry_particles.bin 由本仓库生成，不从源端覆盖。
+# 源端模型（scene_visible.usdz）改了的话，先用 Blender 跑 tools/sample_garden_meshes.py 更新 garden-src/mesh_pts.npz。
+mkdir -p "$ROOT/garden-src"
+rsync -a "$SRC/app/src/main/assets/bird.spz" "$SRC/app/src/main/assets/creekbrush.spz" "$ROOT/garden-src/"
+rsync -a --delete --exclude entry_particles.bin --exclude bird.spz --exclude creek.spz --exclude brush.spz --exclude creekbrush.spz \
+  --exclude blocks.json --exclude garden.spz --exclude sky_dome.jpg --exclude 'trash0[12].bin' "$SRC/app/src/main/assets/" "$A/garden/"
+python3 "$ROOT/tools/build_garden_merged.py" && python3 "$ROOT/tools/build_garden_extras.py"
 [ -d "$SRC/app/src/assets_off" ] && rsync -a "$SRC/app/src/assets_off/" "$ROOT/garden-extra/assets_off/"
 
 # 代码
@@ -33,7 +39,8 @@ conv() { # $1 源文件  $2 目标子包  $3 目标文件名
 for f in "$CONTENT"/*.kt; do
   b="$(basename "$f")"
   case "$b" in
-    ParticleIntro.kt) conv "$f" intro ParticleIntro.kt
+    ParticleIntro.kt) continue ;;   # 本仓库已重写（按顺序出场、后台线程），不从源端覆盖
+    ParticleIntro.old) conv "$f" intro ParticleIntro.kt
       sed -i '' -E 's/^    const val (ASSEMBLE|WINDOW|SPLAT_FADE_START|SPLAT_FADE|POINTS_FADE)( |=)/    var \1\2/' "$K/intro/ParticleIntro.kt"
       grep -q "^import com.example.secretgarden.scenes.garden" "$K/intro/ParticleIntro.kt" || \
         sed -i '' 's/^import android.util.Log$/import android.util.Log\nimport com.example.secretgarden.scenes.garden.*/' "$K/intro/ParticleIntro.kt" ;;

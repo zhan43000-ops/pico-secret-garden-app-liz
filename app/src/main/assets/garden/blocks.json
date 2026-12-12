@@ -2,62 +2,14 @@
  "frame": "RDF",
  "blocks": [
   {
-   "name": "bird",
-   "file": "bird.spz",
+   "name": "garden",
+   "file": "garden.spz",
    "offset": [
-    4.1,
-    1.3,
-    -4.2
-   ],
-   "count": 302123,
-   "default": true,
-   "origin_blender": [
-    4.1,
-    4.2,
-    1.3
-   ]
-  },
-  {
-   "name": "creek",
-   "file": "creek.spz",
-   "offset": [
-    18.9,
-    0.9,
-    -8.2
-   ],
-   "count": 959398,
-   "default": false,
-   "origin_blender": [
-    18.9,
-    8.2,
-    0.9
-   ]
-  },
-  {
-   "name": "brush",
-   "file": "brush.spz",
-   "offset": [
-    23.8,
+    14.0,
     1.0,
-    -18.4
+    -10.0
    ],
-   "count": 992210,
-   "default": false,
-   "origin_blender": [
-    23.8,
-    18.4,
-    1.0
-   ]
-  },
-  {
-   "name": "creekbrush",
-   "file": "creekbrush.spz",
-   "offset": [
-    21.8,
-    1.0,
-    -14.9
-   ],
-   "count": 1790000,
+   "count": 900000,
    "default": true
   }
  ],

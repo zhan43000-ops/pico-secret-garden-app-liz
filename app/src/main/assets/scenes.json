@@ -20,11 +20,18 @@
     "exitDuration": 2.6
   },
   "intro": {
-    "assemble": 3.0,
+    "assemble": 5.7,
     "window": 0.4,
-    "splatFadeStart": 2.9,
-    "splatFade": 0.8,
-    "pointsFade": 0.5
+    "splatFadeStart": 5.5,
+    "splatFade": 1.0,
+    "meshDelay": 0.3,
+    "meshFade": 0.8,
+    "pointsFade": 0.8
+  },
+  "garden": {
+    "eyeHeight": 0.55,
+    "waterDrop": 0.12,
+    "dragGain": 1.2
   },
   "drag": {
     "gain": 2.0

@@ -5,12 +5,6 @@ import android.util.Log
 import com.example.secretgarden.scenes.intro.ParticleIntro
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.ModelComponent
-import com.pico.spatial.core.ecs.resource.BlendingMode
-import com.pico.spatial.core.ecs.resource.MaterialCullingMode
-import com.pico.spatial.core.ecs.resource.MeshResource
-import com.pico.spatial.core.ecs.resource.UnlitMaterial
-import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import kotlinx.coroutines.CoroutineScope
@@ -21,25 +15,22 @@ import kotlinx.coroutines.launch
 import kotlin.math.atan2
 
 /**
- * 秘密花园场景：与花园源项目 HomeStage 的 CHUNKS+BLOCKS 分支一致——暗色天空球 + BlockLoader
- * （先粒子开场聚合成鸟门，再依次常驻 Bird / Creek / Brush 三块，并沿 tour 漫游）。
+ * 秘密花园场景：天光穹顶 + BlockLoader
+ * （粒子开场成形 → 合并后的高斯花园淡入 → 模型 → 发光和垃圾道具 → 自由行走）。
  */
 object GardenScene {
     private const val TAG = "GardenScene"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     suspend fun mount(ctx: Context, content: SpatialViewContent, onGardenReady: () -> Unit) {
-        runCatching {
-            val skyMat = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-                setBaseColor(Color4(0.035f, 0.06f, 0.07f, 1f))
-                setCullingMode(MaterialCullingMode.FRONT)
-            }
-            val sky = Entity()
-            sky.components[ModelComponent::class.java] = ModelComponent(MeshResource.createSphere(300f), skyMat)
-            content.addEntity(sky)
-        }.onFailure { Log.e(TAG, "sky failed", it) }
-        val root = Entity(); content.addEntity(root)
         val (head, yaw) = readHead()
+        runCatching {
+            val dome = SkyDome(ctx, head)
+            content.addEntity(dome.entity)
+            ParticleIntro.onProgress = dome::light
+            if (java.io.File(ctx.getExternalFilesDir(null), "at").exists() || java.io.File(ctx.getExternalFilesDir(null), "nointro").exists()) dome.light(1f)
+        }.onFailure { Log.e(TAG, "sky dome failed", it) }
+        val root = Entity(); content.addEntity(root)
         BlockLoader.start(ctx, content, root, head, yaw)
         scope.launch {
             delay(500)

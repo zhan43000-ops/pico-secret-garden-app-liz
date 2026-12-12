@@ -8,6 +8,7 @@ import android.view.Choreographer
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.GaussianSplattingComponent
+import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
@@ -31,7 +32,7 @@ import kotlin.math.sin
  * assets/blocks.json: blocks[{name, file, offset (garden Y-up), count}], tour (Blender x,y,z: entrance -> dock).
  * Debug files in getExternalFilesDir:
  *   blocks  "bird,creek,brush"  which blocks to load (default: all with default=true)
- *   perf    "1" -> GaussianSplattingComponent.enablePerformanceMode = true (default false: black artefacts)
+ *   perf    "0" / "1" -> GaussianSplattingComponent.enablePerformanceMode (default on with one merged block)
  *   spin    extra yaw (deg) per block about its own origin (debug)
  *   at      "x,y,dx,dy" Blender standpoint + look direction (no tour)
  *   s       arc length on the tour to stand at (no tour)
@@ -46,14 +47,15 @@ import kotlin.math.sin
  */
 object BlockLoader {
     private const val TAG = "GardenBlocks"
-    private const val EYE = 0.9f
+    /** 眼睛离地高度（m）。源项目定的是 0.9；12-12 真机上用户觉得偏高，降低做出"迷你"感（scenes.json garden.eyeHeight） */
+    @Volatile var eye = 0.55f
     /** 12-11 user: walk slowly, the leaf boat faster */
     const val WALK_SPEED = 0.2f   // 12-11 user: 3x slower than 0.6
     /** set by a tap on the boat (HomeStage) or the A / X button; handled in the walk loop */
     @Volatile var boatToggle = false
-    /** secret-garden-app 拖拽笼：整体平移花园（m，Stage 坐标），由 SceneDirector 写入 */
-    @Volatile var dragShift = Vector3(0f, 0f, 0f)
-    @Volatile var dragDirty = false
+    /** secret-garden-app：捏住拖动 = 在花园里水平行走（Stage 坐标累计位移，m）；高度始终贴着地面，不随拖动升降 */
+    private var dragX = 0f; private var dragZ = 0f
+    fun drag(dx: Float, dz: Float) { dragX += dx; dragZ += dz }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val loaded = LinkedHashMap<String, Entity>()
     private val offsets = HashMap<Entity, Vector3>()
@@ -73,6 +75,17 @@ object BlockLoader {
         }
     }
 
+    /** 水面网格再压低一些，避免盖住岸边和水里的粒子 */
+    var waterDrop = 0.12f
+    private fun lowerWater(scene: Entity, root: Entity) {
+        val w = listOf("LB_River_surface__gap_fill__0", "River_surface", "LB_River_surface_(gap_fill)_0").firstNotNullOfOrNull { n -> runCatching { scene.findEntity(n) }.getOrNull() }
+        if (w == null) { fun dump(e: Entity, d: Int) { Log.i(TAG, "node ${" ".repeat(d)}${e.getName()}"); if (d < 4) for (c in e.getChildren()) dump(c, d + 1) }; dump(scene, 0); Log.e(TAG, "river surface not found"); return }
+        val parent = w.getParent() ?: return
+        val a = parent.convertPositionFrom(Vector3(0f, 0f, 0f), root); val b = parent.convertPositionFrom(Vector3(0f, -waterDrop, 0f), root)
+        w.components[TransformComponent::class.java]?.let { t -> val p = t.position; t.setPosition(Vector3(p.x + b.x - a.x, p.y + b.y - a.y, p.z + b.z - a.z)) }
+        Log.i(TAG, "water lowered by $waterDrop m")
+    }
+
     fun start(ctx: Context, content: SpatialViewContent, root: Entity, head: Vector3, headYaw: Float) {
         val js = JSONObject(ctx.assets.open("garden/blocks.json").bufferedReader().readText())
         val bj = js.getJSONArray("blocks")
@@ -89,8 +102,9 @@ object BlockLoader {
         val want = dbg("blocks")?.split(",")?.map { it.trim() }
         val use = blocks.filter { if (want != null) it.name in want else it.def }
         spinDeg = dbg("spin")?.toFloat() ?: 0f
-        // 12-07: performance mode draws overlapping blocks as black silhouettes on PICO -> off by default ("perf"=1 to enable)
-        val perf = dbg("perf")?.let { it == "1" } ?: false
+        // 12-12 真机：关闭性能模式时 GPU 占满，系统 8 秒后强制结束 App（gpu recovery 0x00A00100）。
+        // 以前因为两块高斯重叠会画出黑色剪影才关闭；现在合并成一块，默认打开（调试文件 perf=0 可关闭）。
+        val perf = dbg("perf")?.let { it == "1" } ?: (use.size <= 1)
         val at = dbg("at")?.split(",")?.map { it.trim().toFloat() }
         val sFix = dbg("s")?.toFloat()
         val free = java.io.File(ext, "free").exists()
@@ -105,8 +119,9 @@ object BlockLoader {
             return floatArrayOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t) to floatArrayOf(b[0] - a[0], b[1] - a[1])
         }
         var yawSmooth: Float? = null
+        var headY = head.y          // 站起 / 坐下时跟着变，保持视角高度
         fun placeEye(p: FloatArray, tan: FloatArray, snap: Boolean) {
-            val cam = Vector3(p[0], p[2] + EYE, -p[1])
+            val cam = Vector3(p[0], p[2] + eye, -p[1])
             val gardenYaw = atan2(-tan[0], tan[1])
             var a = headYaw - gardenYaw
             val prev = yawSmooth
@@ -116,17 +131,17 @@ object BlockLoader {
             val rx = c * cam.x + s * cam.z; val rz = -s * cam.x + c * cam.z
             root.components[TransformComponent::class.java]?.apply {
                 setScaleVector(Vector3(1f, 1f, 1f)); setQuaternion(Quat(Vector3(0f, 1f, 0f), a))
-                setPosition(Vector3(head.x - rx + dragShift.x, head.y - cam.y + dragShift.y, head.z - rz + dragShift.z))
+                setPosition(Vector3(head.x - rx, headY - cam.y, head.z - rz))
             }
             for (e in offsets.keys) place(e, root)   // blocks + trash splats
         }
-        suspend fun load(b: B): Entity? {
+        suspend fun load(b: B, hide: (Entity) -> Unit): Entity? {
             val t0 = SystemClock.elapsedRealtime()
             return try {
                 val e = Entity.loadSuspend("asset://garden/${b.file}")
                 e.components[GaussianSplattingComponent::class.java]?.let { gc ->
                     gc.enablePerformanceMode = perf; e.components[GaussianSplattingComponent::class.java] = gc }
-                offsets[e] = b.offset; place(e, root); content.addEntity(e); loaded[b.name] = e
+                hide(e); offsets[e] = b.offset; place(e, root); content.addEntity(e); loaded[b.name] = e
                 Log.i(TAG, "LOAD ${b.name} (${b.count} splats) in ${SystemClock.elapsedRealtime() - t0} ms; live=${loaded.keys} splats=${use.filter { it.name in loaded }.sumOf { it.count }} perfMode=${e.components[GaussianSplattingComponent::class.java]?.enablePerformanceMode}")
                 e
             } catch (t: Throwable) { Log.e(TAG, "FAILED ${b.name}", t); null }
@@ -139,28 +154,28 @@ object BlockLoader {
             var s = sFix ?: 0f
             if (at != null) placeEye(floatArrayOf(at[0], at[1], 0f), floatArrayOf(at[2], at[3]), true)
             else { val (p0, t0) = tourAt(s); placeEye(p0, t0, true) }
-            var meshesReady = java.io.File(ext, "nomesh").exists()
-            if (!meshesReady) scope.launch {
-                try {
-                    val t1 = SystemClock.elapsedRealtime()
-                    val m = Entity.loadSuspend("asset://garden/scene_visible.usdz"); root.addChild(m)
-                    Log.i(TAG, "meshes loaded in ${SystemClock.elapsedRealtime() - t1} ms")
-                    runCatching { Boat.attach(m, root) }.onFailure { Log.e(TAG, "boat attach failed", it) }
-                } catch (t: Throwable) { Log.e(TAG, "FAILED meshes", t) } finally { meshesReady = true }
-            }
-            val bird = use.firstOrNull { it.name == "bird" }
-            val intro = bird != null && at == null && s < 1f && !java.io.File(ext, "nointro").exists()
+            val intro = at == null && s < 1f && !java.io.File(ext, "nointro").exists()
+            fun hide(e: Entity) { if (intro) e.components[OpacityControllerComponent::class.java] = OpacityControllerComponent(0f) }
+            if (intro) ParticleIntro.start(ctx, root)
+            // 花园先以透明度 0 加载好，交给 ParticleIntro 按顺序淡入：粒子成形之前不会露出任何模型
+            for (b in use) load(b, ::hide)
+            var scene: Entity? = null
+            if (!java.io.File(ext, "nomesh").exists()) try {
+                val t1 = SystemClock.elapsedRealtime()
+                val m = Entity.loadSuspend("asset://garden/scene_visible.usdz"); hide(m); root.addChild(m); scene = m
+                lowerWater(m, root)
+                Log.i(TAG, "meshes loaded in ${SystemClock.elapsedRealtime() - t1} ms")
+            } catch (t: Throwable) { Log.e(TAG, "FAILED meshes", t) }
             if (intro) {
-                load(bird!!)?.let { e -> ParticleIntro.start(ctx, root, e); while (ParticleIntro.isRunning) delay(100); Log.i(TAG, "intro finished") }
+                ParticleIntro.reveal(loaded.values.firstOrNull(), scene)
+                while (ParticleIntro.isRunning) delay(50)
+                for (e in loaded.values + listOfNotNull(scene)) e.components.remove(OpacityControllerComponent::class.java)
+                Log.i(TAG, "intro finished")
             }
-            for (b in use) if (b.name !in loaded) load(b)       // one after another: no decode spikes on top of each other
-            while (!meshesReady) delay(100)
+            scene?.let { m -> runCatching { Boat.attach(m, root) }.onFailure { Log.e(TAG, "boat attach failed", it) } }
             Log.i(TAG, "ready, all blocks resident: ${loaded.keys} splats=${use.filter { it.name in loaded }.sumOf { it.count }}")
+            if (!java.io.File(ext, "nointeract").exists()) Interact.start(ctx, root)
             if (!java.io.File(ext, "noglow").exists()) Glows.start(ctx, root)
-            if (!java.io.File(ext, "nointeract").exists())             Interact.start(ctx, root) { e, off ->
-                // every splat must have performance mode off (on = overlapping splats drawn as black silhouettes)
-                e.components[GaussianSplattingComponent::class.java]?.let { gc -> gc.enablePerformanceMode = perf; e.components[GaussianSplattingComponent::class.java] = gc }
-                offsets[e] = off; place(e, root); content.addEntity(e) }
             // controller thumbsticks
             var lx = 0f; var ly = 0f; var rx = 0f; var btnLatch = false
             val ctl = ControllerTrackingProvider()
@@ -186,7 +201,7 @@ object BlockLoader {
             var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
-            var zEye = pos[2]; var lastBoatDbg = 0L
+            var zEye = pos[2]; var lastBoatDbg = 0L; var lastTune = 0L
             delay(if (intro) 800 else 3000)
             var last = SystemClock.elapsedRealtime(); var lastLog = last; var lastFrames = frames
             while (true) {
@@ -201,7 +216,18 @@ object BlockLoader {
                         dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray() }
                     val sx = dbgStick?.get(0) ?: lx; val sy = dbgStick?.get(1) ?: ly; val tr = dbgStick?.get(2) ?: rx
                     var moved = false
-                    if (dragDirty) { dragDirty = false; moved = true }
+                    if (dragX != 0f || dragZ != 0f) {          // 拖动场景 = 人朝反方向走；水面上也可以过去
+                        val c = cos(yawSmooth ?: 0f); val sn = sin(yawSmooth ?: 0f); val dx = dragX; val dz = dragZ; dragX = 0f; dragZ = 0f
+                        val nx = (pos[0] - (c * dx - sn * dz)).coerceIn(2.5f, 32f); val ny = (pos[1] + (sn * dx + c * dz)).coerceIn(-0.5f, 20f)
+                        if (!Boat.riding) { pos = floatArrayOf(nx, ny, (WalkMap.height(nx, ny) ?: pos[2]).coerceIn(0f, 1.2f)); moved = true }
+                    }
+                    hmd?.latestData?.hmdPose?.position?.y?.let { y ->      // 坐下 / 站起超过 12 cm 时视角高度跟回来，小幅点头弯腰保留
+                        val over = (y - headY) - (y - headY).coerceIn(-0.12f, 0.12f)
+                        if (y > 0.3f && abs(over) > 0.002f) { headY += over * minOf(1f, dt * 3f); moved = true }
+                    }
+                    if (now - lastTune > 500) { lastTune = now
+                        dbg("tune")?.let { t -> runCatching { JSONObject(t) }.getOrNull() }?.let { t -> val v = t.optDouble("eyeHeight", eye.toDouble()).toFloat()
+                            if (v != eye) { eye = v; moved = true; Log.i(TAG, "tune eyeHeight=$eye") } } }
                     if (now - lastBoatDbg > 500) { lastBoatDbg = now
                         java.io.File(ext, "boat").takeIf { it.exists() }?.let { f -> val v = f.readText().trim(); f.delete()
                             if ((v == "on") != Boat.riding) boatToggle = true } }

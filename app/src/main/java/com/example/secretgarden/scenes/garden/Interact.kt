@@ -3,6 +3,7 @@ package com.example.secretgarden.scenes.garden
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.example.secretgarden.scenes.subway.Geo
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.HoverEffectComponent
@@ -30,7 +31,7 @@ object Interact {
     private const val TAG = "GardenInteract"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private class Item(val id: Int, val order: Int, val collider: Entity, var trash: Entity?, val trashIsSplat: Boolean,
+    private class Item(val id: Int, val order: Int, val collider: Entity, var trash: Entity?, val beacon: Entity,
                        var flower: Entity?, var picked: Boolean = false)
     private val items = ArrayList<Item>()
     private val byCollider = HashMap<Entity, Item>()
@@ -40,8 +41,7 @@ object Interact {
 
     private fun v(a: org.json.JSONArray) = Vector3(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat())
 
-    /** addSplat: place a splat entity at root * offset (BlockLoader keeps it placed when the root moves) */
-    fun start(ctx: Context, root: Entity, addSplat: (Entity, Vector3) -> Unit) {
+    fun start(ctx: Context, root: Entity) {
         val js = runCatching { JSONObject(ctx.assets.open("garden/interact.json").bufferedReader().readText()) }
             .getOrElse { Log.e(TAG, "no interact.json", it); return }
         val arr = js.getJSONArray("items")
@@ -61,17 +61,17 @@ object Interact {
                 root.addChild(col)
 
                 val isSplat = o.getString("trash_kind") == "spz"
-                val trash = runCatching { Entity.loadSuspend("asset://garden/" + o.getString("trash")) }.onFailure { Log.e(TAG, "trash $id failed", it) }.getOrNull()
+                val trash = runCatching { if (isSplat) PaintedMesh.load(ctx, "garden/" + o.getString("trash").replace(".spz", ".bin")) else Entity.loadSuspend("asset://garden/" + o.getString("trash")) }.onFailure { Log.e(TAG, "trash $id failed", it) }.getOrNull()
                 trash?.let { e ->
                     val p = v(o.getJSONArray("trash_pivot"))
-                    if (isSplat) addSplat(e, p) else { e.components[TransformComponent::class.java]?.setPosition(p); root.addChild(e) }
+                    Geo.pose(e, p); root.addChild(e)
                 }
                 val flower = runCatching { Entity.loadSuspend("asset://garden/" + o.getString("flower")) }.onFailure { Log.e(TAG, "flower $id failed", it) }.getOrNull()
                 flower?.let { e ->
                     e.components[TransformComponent::class.java]?.apply { setPosition(v(o.getJSONArray("flower_pivot"))); setScaleVector(Vector3(0.001f, 0.001f, 0.001f)) }
                     e.enabled = false; root.addChild(e)
                 }
-                val it = Item(id, o.getInt("order"), col, trash, isSplat, flower)
+                val it = Item(id, o.getInt("order"), col, trash, beacon(root, v(o.getJSONArray("trash_pivot"))), flower)
                 items.add(it); byCollider[col] = it
             }
             Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
@@ -82,6 +82,16 @@ object Interact {
                 if (f.exists()) { val id = f.readText().trim().toIntOrNull(); f.delete(); items.firstOrNull { it.id == id }?.let { pick(it, "debug") } }
             }
         }
+    }
+
+    /** 垃圾上方的一小团暖光，远远就能看到该去哪里捡 */
+    private fun beacon(root: Entity, p: Vector3): Entity {
+        val e = Entity(); Geo.pose(e, Vector3(p.x, p.y + 0.45f, p.z)); root.addChild(e)
+        for ((r, a) in listOf(0.010f to 0.5f, 0.018f to 0.2f, 0.030f to 0.09f, 0.048f to 0.04f, 0.070f to 0.02f)) {     // 多层叠出柔和光晕
+            val m = Geo.additive(com.pico.spatial.core.math.Color4(1f, 0.8f, 0.42f, 1f), a)
+            val s = Entity(); s.components[com.pico.spatial.core.ecs.ModelComponent::class.java] = com.pico.spatial.core.ecs.ModelComponent(com.pico.spatial.core.ecs.resource.MeshResource.createSphere(r), m); e.addChild(s)
+        }
+        return e
     }
 
     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
@@ -100,7 +110,8 @@ object Interact {
         scope.launch {
             // trash shrinks away (0.4 s); splats cannot be scaled through the root, so they are just hidden
             val tr = it.trash
-            if (tr != null && !it.trashIsSplat) {
+            it.beacon.enabled = false
+            if (tr != null) {
                 val tc = tr.components[TransformComponent::class.java]
                 val n = 12
                 for (k in 1..n) { val s = 1f - k / n.toFloat(); val q = s + 0.001f; tc?.setScaleVector(Vector3(q, q, q)); delay(33) }

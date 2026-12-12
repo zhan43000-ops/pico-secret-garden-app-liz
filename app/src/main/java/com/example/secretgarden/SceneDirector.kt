@@ -71,6 +71,8 @@ object SceneDirector {
         ParticleIntro.WINDOW = cfg.f("intro", "window", ParticleIntro.WINDOW)
         ParticleIntro.SPLAT_FADE_START = cfg.f("intro", "splatFadeStart", ParticleIntro.SPLAT_FADE_START)
         ParticleIntro.SPLAT_FADE = cfg.f("intro", "splatFade", ParticleIntro.SPLAT_FADE)
+        ParticleIntro.MESH_DELAY = cfg.f("intro", "meshDelay", ParticleIntro.MESH_DELAY)
+        ParticleIntro.MESH_FADE = cfg.f("intro", "meshFade", ParticleIntro.MESH_FADE)
         ParticleIntro.POINTS_FADE = cfg.f("intro", "pointsFade", ParticleIntro.POINTS_FADE)
         System.register(DirectorSystem::class.java)
         addSky(); addCage()
@@ -88,7 +90,7 @@ object SceneDirector {
 
     val autoplay: Boolean get() = runCatching { java.io.File(app.getExternalFilesDir(null), "autoplay").exists() }.getOrDefault(false)
 
-    /** Mixed 模式下遮住透视画面的天空球（花园挂载后由花园自己的 300 m 天空接管） */
+    /** Mixed 模式下遮住透视画面的天空球（花园挂载后由花园自己的天光穹顶接管） */
     private fun addSky() {
         runCatching {
             val m = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
@@ -129,9 +131,9 @@ object SceneDirector {
         // 真机上车厢不允许被拖动：捏手误触会把画面拖偏、露出边缘（模拟器里仍用拖拽代替走动）
         if (current == "subway" && !emulator) return
         val g = cfg.f("drag", "gain", 2f)
+        if (current == "garden") { val k = cfg.f("garden", "dragGain", 1.2f); BlockLoader.drag(dx * k, dz * k); return }      // 花园里只水平走动，高度贴地
         shift = Vector3(shift.x + dx * g, shift.y + dy * g, shift.z + dz * g)
         subway?.shift = shift
-        BlockLoader.dragShift = shift; BlockLoader.dragDirty = true
     }
 
     private suspend fun mountSubway() {
@@ -144,7 +146,8 @@ object SceneDirector {
 
     private suspend fun mountGarden() {
         current = "intro"
-        BlockLoader.dragShift = shift
+        BlockLoader.eye = cfg.f("garden", "eyeHeight", BlockLoader.eye)
+        BlockLoader.waterDrop = cfg.f("garden", "waterDrop", BlockLoader.waterDrop)
         GardenScene.mount(app, content) { current = "garden"; Log.i(TAG, "scene=garden") }
         sky?.let { runCatching { content.removeEntity(it) } }; sky = null   // 花园有自己的天空
     }
