@@ -37,7 +37,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     companion object {
         private const val TAG = "Reality"; private const val MAX = 36
         private val planted = ArrayList<Seed>()          // 回过花园再回来，种下的花还在
-        val INTRO = listOf("第二章　常常期待，有时收获", "把手里的花，种在你身边的地方。", "有的马上盛开，有的要等一等。", "Give your flowers away, and wait for them to bloom.",
+        val INTRO = listOf("第二章　常常期待，有时收获", "试试把你在秘密花园里收获的花朵，", "分享给身边的人吧。", "赠人玫瑰，手有余香。",
             "左手捏住，抛出去", "落在哪里，哪里就长出花丛", "捏住，轻轻松手", "一枝花插在那里：杯子里、屏幕上", "挥动右手的花束", "一次撒出几朵")
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -48,6 +48,8 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     private val bouquet = RoomBouquet(pool)
     private var hands: HandTrackingProvider? = null
     private var gate: VortexGate? = null; private var hint: WalkHint? = null; var tapHint = false
+    /** 章节牌下方的手势演示：抛花、挥花束 */
+    private var guide: com.example.secretgarden.scenes.garden.GestureGuide? = null
     private var time = 0f; private var ready = false; private var blooms = 0; private var gateAt = Float.MAX_VALUE; private var told = false
     private val rnd = Random(SystemClock.elapsedRealtime()); private var dbgT = 0f; private var logT = 0f
 
@@ -69,6 +71,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     fun unmount() {
         ready = false; scope.cancel(); room.stop(); runCatching { hands?.stop() }; head.stop(); pool.shutdown()
         hint?.let { runCatching { content.removeEntity(it.entity) } }; hint = null
+        guide?.let { it.dispose(); runCatching { content.removeEntity(it.entity) } }; guide = null
         runCatching { content.removeEntity(root) }; runCatching { root.destroy(true) }
     }
 
@@ -118,7 +121,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
             if (!pinching && gap < .020f) { pinching = true; val o = Geo.sub(mid, head.pos)          // 手垂在腿上、贴着身体时不算取花
                 if (gate?.near != true && o.y > -.62f && kotlin.math.hypot(o.x, o.z) > .16f) held = air.take()?.also { it.held = true; SoundEngine.play("pickup", .5f, -.3f) } }
             else if (pinching && gap > .038f) { pinching = false; held?.let { f -> f.held = false; f.t = 0f
-                val sp = Geo.len(left.v); f.v = Geo.mul(left.v, if (sp > 4f) 5.6f / sp else 1.4f); Log.i(TAG, "release speed=$sp"); if (sp < .45f) place(f) }; held = null }
+                val sp = Geo.len(left.v); f.v = Geo.mul(left.v, if (sp > 4f) 5.6f / sp else 1.4f); Log.i(TAG, "release speed=$sp"); if (sp < .45f) place(f); guide?.saw(2) }; held = null }
             held?.let { it.p = Geo.add(mid, Vector3(0f, .02f, 0f)) }
         }
         // 右手：花束；快速挥动就撒出几朵
@@ -130,13 +133,13 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         fastT = if (sp > 2.4f && sp < 6.5f) fastT + dt else 0f          // 连续几帧都快才算挥手，追踪跳一下不算
         if (fastT > .05f && swingWait <= 0f && time > 3f) { swingWait = 1f; val k = if (sp > 3.5f) 3.5f / sp else 1f
             repeat(3) { toss(bouquet.top, Geo.add(Geo.mul(right.v, k * (.8f + .3f * rnd.nextFloat())), Vector3((rnd.nextFloat() - .5f) * .9f, .3f + .5f * rnd.nextFloat(), (rnd.nextFloat() - .5f) * .9f))) }
-            Log.i(TAG, "swing $sp") }
+            Log.i(TAG, "swing $sp"); guide?.saw(3) }
         return Geo.mul(Geo.add(palm, j(r, HandJoint.Index.MIDDLE_INTERMEDIATE)), .5f) to up
     }
 
     private fun debug() {
         SceneDirector.debugFile("toss")?.let { s -> java.io.File(ctx.getExternalFilesDir(null), "toss").delete(); val v = s.split(",").mapNotNull { it.trim().toFloatOrNull() }; if (v.size == 3) {
-            val c = cos(head.yaw); val n = sin(head.yaw); toss(Geo.add(head.pos, Vector3(-n * .4f, -.25f, -c * .4f)), Vector3(c * v[0] - n * v[2], v[1], -n * v[0] - c * v[2])) } }
+            guide?.saw(2); val c = cos(head.yaw); val n = sin(head.yaw); toss(Geo.add(head.pos, Vector3(-n * .4f, -.25f, -c * .4f)), Vector3(c * v[0] - n * v[2], v[1], -n * v[0] - c * v[2])) } }
         SceneDirector.debugFile("show")?.let { java.io.File(ctx.getExternalFilesDir(null), "show").delete(); hint?.dismiss()      // 眼前摆一排花看质感
             for (k in -2..2) { val a = head.yaw - k * .34f; grow(Seed(Vector3(head.pos.x - sin(a) * .85f, head.pos.y - .16f, head.pos.z - cos(a) * .85f), Vector3(0f, 1f, 0f), 100 + k, (k + 2) * 3 + 1), false) } }
         SceneDirector.debugFile("gate")?.let { java.io.File(ctx.getExternalFilesDir(null), "gate").delete(); if (gate == null) openGate(Vector3(head.pos.x - sin(head.yaw) * 1.5f, head.pos.y - .1f, head.pos.z - cos(head.yaw) * 1.5f)) else onGate() }
@@ -148,7 +151,9 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         val dt = dt0.coerceIn(0f, .05f); val ok = head.read(); if (!ok && time <= 0f) return
         if (time == 0f) { Log.i(TAG, "first frame head=${head.pos} yaw=${head.yaw}") }
         val shown = time > 2.2f; time += dt
-        if (!shown && time > 2.2f && blooms == 0 && planted.isEmpty()) say(INTRO, 30f)
+        if (!shown && time > 2.2f && blooms == 0 && planted.isEmpty()) { say(INTRO, 30f)
+            guide = com.example.secretgarden.scenes.garden.GestureGuide(head.pos, head.yaw, com.example.secretgarden.scenes.garden.GestureGuide.CH2).also { content.addEntity(it.entity) } }
+        guide?.let { g -> if (!g.tick(dt)) { content.removeEntity(g.entity); guide = null } }
         val frame = readHands(dt); bouquet.tick(dt, time, frame, head.pos, head.yaw)
         for (f in air.thrown) if (f.on && !f.held) {
             f.t += dt; val drag = 1f - .9f * dt; f.v = Vector3(f.v.x * drag, f.v.y * drag - 2.6f * dt, f.v.z * drag)          // 花很轻：落得慢

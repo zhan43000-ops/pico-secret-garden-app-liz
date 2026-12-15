@@ -230,6 +230,9 @@ object BlockLoader {
             val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
             var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, if (Interact.revisit) WalkHint.AGAIN else WalkHint.WELCOME, if (Interact.revisit) 10f else 30f).also { content.addEntity(it.entity) } else null
             cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
+            // 章节牌下方的手势演示：向前走、向后退，做到了就换下一个（从漩涡回来时不再演示）
+            var guide: GestureGuide? = if (hint != null && !Interact.revisit) GestureGuide(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, GestureGuide.CH1).also { content.addEntity(it.entity) } else null
+            cleanups += { guide?.let { it.dispose(); content.removeEntity(it.entity) }; guide = null }
             var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
             /** 原地转身（左为正，弧度）；坐船时船头一起转 */
             fun rotate(a: Float) { val g = atan2(-tan[0], tan[1]) + a; tan = floatArrayOf(-sin(g), cos(g)); if (Boat.riding) Boat.turnTo(tan).let { pos = floatArrayOf(it[0], it[1], it[2]) } }
@@ -309,6 +312,8 @@ object BlockLoader {
                         var stroke = hands.core.strokes != strokesSeen; strokesSeen = hands.core.strokes
                         if (dbgPaddle != null) { dbgStrokeT += dt; stroke = dbgStrokeT > 0.55f; if (stroke) dbgStrokeT = 0f }
                         if (tw != 0f) { rotate(tw * TURN_SPEED * dt); moved = true }
+                        guide?.let { gd -> if (pw > 0f) gd.doing(0, dt, 1.0f) else if (pw < 0f) gd.doing(1, dt, 0.5f)
+                            if (!gd.tick(dt)) { content.removeEntity(gd.entity); guide = null } }
                         if (pw != 0f) {
                             var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
                             if (dbgPaddle != null) off = 0f
