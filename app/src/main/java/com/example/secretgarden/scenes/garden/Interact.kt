@@ -23,16 +23,23 @@ import org.json.JSONObject
  * 12-10 trash -> flower. assets/interact.json (work/interact/export_interact.py): 7 items, each with
  *  - an invisible tap target (box collider, garden Y-up coords, child of the garden root),
  *  - the trash (usdz mesh child of root, or a small SPZ placed like the blocks: splats ignore parents),
- *  - the flower (usdz, pivot at its base, hidden until the trash is picked up; then it grows in place).
+ *  - the flower: 12-15 grown in code by [GardenBloom] at flower_pivot, scaled to flower_height (the usdz flowers are no longer loaded).
  * Pickup order shown in the log is T2 -> T4 -> T3 -> T1 -> T6 -> T7 -> T5, but any trash can be picked.
- * Debug: file "pick" = "<id>" simulates a tap on that trash (read every 0.5 s, then deleted).
+ * Debug: file "pick" = "<id>" simulates a tap on that trash (read every 0.5 s, then deleted);
+ *        file "bloomspeed" = playback rate of the flower growth (read once at start, e.g. 0.2 for slow motion).
  */
 object Interact {
     private const val TAG = "GardenInteract"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private class Item(val id: Int, val order: Int, val collider: Entity, var trash: Entity?, val beacon: Entity,
-                       var flower: Entity?, var picked: Boolean = false, var done: Boolean = false)
+                       val bloom: GardenBloom?, var picked: Boolean = false, var done: Boolean = false)
+    /** 花的网格在这条后台线程上写（每帧重建，避免卡主线程） */
+    private val pool by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    /** 用户在花园里的水平位置（来自 tickGlow），花开时朝向这里 */
+    private var userX = 0f; private var userZ = 0f; private var lastT = -1f
+    /** 调试：文件 "bloomspeed" = 倍速（例如 0.2 慢放，方便截图看生长过程） */
+    private var bloomSpeed = 1f
     /** 全部垃圾捡完、最后一朵花长好后回调一次 */
     var onAllPicked: (() -> Unit)? = null
     /** 从第二章的漩涡回来：垃圾已经捡过，花直接开着 */
@@ -81,17 +88,18 @@ object Interact {
                     val p = v(o.getJSONArray("trash_pivot"))
                     Geo.pose(e, p); root.addChild(e)
                 }
-                val flower = runCatching { Entity.loadSuspend("asset://garden/" + o.getString("flower")) }.onFailure { Log.e(TAG, "flower $id failed", it) }.getOrNull()
-                flower?.let { e ->
-                    e.components[TransformComponent::class.java]?.apply { setPosition(v(o.getJSONArray("flower_pivot"))); setScaleVector(Vector3(0.001f, 0.001f, 0.001f)) }
-                    e.enabled = false; root.addChild(e)
-                }
-                val it = Item(id, o.getInt("order"), col, trash, beacon(root, v(o.getJSONArray("trash_pivot")), o.getJSONArray("collider_size").let { maxOf(it.getDouble(0), it.getDouble(2)) < 0.7 }), flower)
-                if (revisit) { it.picked = true; it.done = true; it.beacon.enabled = false; col.components.remove(InteractableComponent::class.java); flower?.let { e -> Geo.tf(e).setScaleVector(Vector3(1f, 1f, 1f)); e.enabled = true } }
+                // 花：用代码长出来（GardenBloom），根部在原来那朵花的位置，整体放大到原来的花高
+                val fp = v(o.getJSONArray("flower_pivot")); val tp = v(o.getJSONArray("trash_pivot"))
+                val sp = BloomSpecies.all[(id - 1).mod(BloomSpecies.all.size)]
+                val bloom = runCatching { GardenBloom(sp, 100 + id * 13, fp, (o.optDouble("flower_height", 1.2).toFloat() / sp.stem).coerceIn(.8f, 3f), Geo.sub(tp, fp), pool).also { root.addChild(it.entity) } }
+                    .onFailure { Log.e(TAG, "bloom $id failed", it) }.getOrNull()
+                val it = Item(id, o.getInt("order"), col, trash, beacon(root, tp, o.getJSONArray("collider_size").let { maxOf(it.getDouble(0), it.getDouble(2)) < 0.7 }), bloom)
+                if (revisit) { it.picked = true; it.done = true; it.beacon.enabled = false; col.components.remove(InteractableComponent::class.java); bloom?.start(grown = true) }
                 items.add(it); byCollider[col] = it
             }
             Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
             val ext = ctx.getExternalFilesDir(null)
+            bloomSpeed = runCatching { java.io.File(ext, "bloomspeed").readText().trim().toFloat() }.getOrNull()?.coerceIn(0.05f, 4f) ?: 1f
             while (true) {        // debug hook: simulated tap
                 delay(500)
                 val f = java.io.File(ext, "pick")
@@ -114,7 +122,11 @@ object Interact {
         return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888) }
 
     /** 光晕始终正对用户，轻轻呼吸；(px, py) 为用户在花园里的位置 */
-    fun tickGlow(time: Float, px: Float, py: Float) { for (it in items) if (it.beacon.enabled) { val q = Geo.tf(it.beacon).position
+    fun tickGlow(time: Float, px: Float, py: Float) {
+        // 顺便推进花的生长动画（用户在花园坐标里的位置是 (px, -py)）
+        userX = px; userZ = -py; val dt = if (lastT < 0f) 0f else (time - lastT).coerceIn(0f, 0.06f) * bloomSpeed; lastT = time
+        for (it in items) it.bloom?.tick(dt, time, userX, userZ)
+        for (it in items) if (it.beacon.enabled) { val q = Geo.tf(it.beacon).position
         Geo.pose(it.beacon, q, com.pico.spatial.core.math.Quat(Vector3(0f, 1f, 0f), kotlin.math.atan2(px - q.x, -py - q.z)), 1f + 0.10f * kotlin.math.sin(time * 1.8f + it.id)) } }
 
     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
@@ -136,7 +148,8 @@ object Interact {
         it.collider.components.remove(HoverEffectComponent::class.java)
         it.collider.components.remove(InteractableComponent::class.java)
         Log.i(TAG, "PICK T${it.id} by $how (order ${it.order}); picked=${items.count { x -> x.picked }}/${items.size} next=${next()}")
-        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, 0.5f) }     // 拨开枝叶 → 拾起 → 开花
+        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, BloomTime.BLOOM - 0.1f) }     // 拨开枝叶 → 拾起 → 花瓣打开时
+        it.bloom?.start(grown = false)
         scope.launch {
             // trash shrinks away (0.4 s); splats cannot be scaled through the root, so they are just hidden
             val tr = it.trash
@@ -147,19 +160,14 @@ object Interact {
                 for (k in 1..n) { val s = 1f - k / n.toFloat(); val q = s + 0.001f; tc?.setScaleVector(Vector3(q, q, q)); delay(33) }
             }
             tr?.enabled = false
-            // flower grows from its base (1.6 s, ease-out with a small overshoot)
-            val fl = it.flower ?: run { it.done = true; checkAll(); return@launch }
-            fl.enabled = true
-            val fc = fl.components[TransformComponent::class.java]
-            val n = 48
-            for (k in 1..n) {
-                val t = k / n.toFloat()
-                val c1 = 1.70158f; val c3 = c1 + 1f
-                val s = (1f + c3 * Math.pow((t - 1).toDouble(), 3.0).toFloat() + c1 * (t - 1) * (t - 1)).coerceAtLeast(0.001f)
-                fc?.setScaleVector(Vector3(s, s, s)); delay(33)
-            }
-            fc?.setScaleVector(Vector3(1f, 1f, 1f))
-            Log.i(TAG, "FLOWER T${it.id} grown"); onPicked?.invoke(items.count { x -> x.picked }, items.size)
+            // 花由 GardenBloom 在 tickGlow 里长：花瓣开始打开时报进度，开好后才算这一件完成
+            val b = it.bloom ?: run { onPicked?.invoke(items.count { x -> x.picked }, items.size); it.done = true; checkAll(); return@launch }
+            val w0 = SystemClock.elapsedRealtime()          // 万一动画没有推进（帧循环停了），按真实时间兜底
+            suspend fun until(s: Float) { while (b.t < s && SystemClock.elapsedRealtime() - w0 < (s * 1000 / bloomSpeed).toLong() + 3000) delay(50) }
+            until(BloomTime.BLOOM + 0.3f)
+            onPicked?.invoke(items.count { x -> x.picked }, items.size)
+            until(BloomTime.BLOOM + BloomTime.BLOOM_LEN)
+            Log.i(TAG, "FLOWER T${it.id} grown")
             it.done = true; checkAll()
         }
     }
