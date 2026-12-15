@@ -129,6 +129,8 @@ object Interact {
         for (it in items) if (it.beacon.enabled) { val q = Geo.tf(it.beacon).position
         Geo.pose(it.beacon, q, com.pico.spatial.core.math.Quat(Vector3(0f, 1f, 0f), kotlin.math.atan2(px - q.x, -py - q.z)), 1f + 0.10f * kotlin.math.sin(time * 1.8f + it.id)) } }
 
+    /** 已拾起的垃圾编号（地图用：对应金点隐藏，计数 = 下方开了几朵花） */
+    fun pickedIds(): Set<Int> = items.filter { it.picked }.map { it.id }.toSet()
     private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
 
     fun onTap(e: Entity?) {

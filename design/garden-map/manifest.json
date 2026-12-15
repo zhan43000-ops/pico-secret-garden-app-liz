@@ -1,0 +1,245 @@
+{
+  "version": "garden-map-final-01",
+  "scope": "D",
+  "canvas_px": [
+    1140,
+    936
+  ],
+  "origin": "top-left",
+  "formats": [
+    "svg",
+    "png"
+  ],
+  "map": {
+    "file": "parts/terrain",
+    "size_px": [
+      1140,
+      766
+    ],
+    "xy_px": [
+      0,
+      0
+    ]
+  },
+  "player": {
+    "file": "parts/player",
+    "anchor_px": [
+      40,
+      55
+    ],
+    "initial_anchor_on_map_px": [
+      258,
+      569
+    ],
+    "direction": "up"
+  },
+  "spot": {
+    "file": "parts/spot",
+    "anchor_px": [
+      16,
+      16
+    ],
+    "positions": [
+      {
+        "id": 2,
+        "order": 1,
+        "center_px": [
+          566.873,
+          419.914
+        ]
+      },
+      {
+        "id": 4,
+        "order": 2,
+        "center_px": [
+          582.666,
+          401.796
+        ]
+      },
+      {
+        "id": 3,
+        "order": 3,
+        "center_px": [
+          606.292,
+          371.418
+        ]
+      },
+      {
+        "id": 1,
+        "order": 4,
+        "center_px": [
+          629.099,
+          286.113
+        ]
+      },
+      {
+        "id": 6,
+        "order": 5,
+        "center_px": [
+          620.745,
+          201.883
+        ]
+      },
+      {
+        "id": 7,
+        "order": 6,
+        "center_px": [
+          965.136,
+          181.085
+        ]
+      },
+      {
+        "id": 5,
+        "order": 7,
+        "center_px": [
+          730.74,
+          671.309
+        ]
+      }
+    ]
+  },
+  "projection": {
+    "source": "garden Y-up XYZ",
+    "u": "98 + 34 * X",
+    "v": "600 + 34 * Z"
+  },
+  "flowers": {
+    "xy_px": [
+      0,
+      766
+    ],
+    "size_px": [
+      1140,
+      170
+    ],
+    "centers_in_strip_px": [
+      [
+        162,
+        70
+      ],
+      [
+        298,
+        70
+      ],
+      [
+        434,
+        70
+      ],
+      [
+        570,
+        70
+      ],
+      [
+        706,
+        70
+      ],
+      [
+        842,
+        70
+      ],
+      [
+        978,
+        70
+      ]
+    ],
+    "slots": [
+      "parts/empty",
+      "parts/bloom"
+    ],
+    "states": [
+      "states/flowers-0",
+      "states/flowers-1",
+      "states/flowers-2",
+      "states/flowers-3",
+      "states/flowers-4",
+      "states/flowers-5",
+      "states/flowers-6",
+      "states/flowers-7"
+    ]
+  },
+  "reference_only": [
+    {
+      "count": 0,
+      "combined": "reference/combined-0",
+      "map": "reference/map-0",
+      "remaining_ids": [
+        2,
+        4,
+        3,
+        1,
+        6,
+        7,
+        5
+      ]
+    },
+    {
+      "count": 1,
+      "combined": "reference/combined-1",
+      "map": "reference/map-1",
+      "remaining_ids": [
+        4,
+        3,
+        1,
+        6,
+        7,
+        5
+      ]
+    },
+    {
+      "count": 2,
+      "combined": "reference/combined-2",
+      "map": "reference/map-2",
+      "remaining_ids": [
+        3,
+        1,
+        6,
+        7,
+        5
+      ]
+    },
+    {
+      "count": 3,
+      "combined": "reference/combined-3",
+      "map": "reference/map-3",
+      "remaining_ids": [
+        1,
+        6,
+        7,
+        5
+      ]
+    },
+    {
+      "count": 4,
+      "combined": "reference/combined-4",
+      "map": "reference/map-4",
+      "remaining_ids": [
+        6,
+        7,
+        5
+      ]
+    },
+    {
+      "count": 5,
+      "combined": "reference/combined-5",
+      "map": "reference/map-5",
+      "remaining_ids": [
+        7,
+        5
+      ]
+    },
+    {
+      "count": 6,
+      "combined": "reference/combined-6",
+      "map": "reference/map-6",
+      "remaining_ids": [
+        5
+      ]
+    },
+    {
+      "count": 7,
+      "combined": "reference/combined-7",
+      "map": "reference/map-7",
+      "remaining_ids": []
+    }
+  ]
+}

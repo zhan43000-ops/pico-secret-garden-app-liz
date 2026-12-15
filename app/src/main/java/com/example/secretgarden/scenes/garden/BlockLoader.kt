@@ -228,6 +228,9 @@ object BlockLoader {
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
             val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
+            // 地图：摊开手掌浮现，握拳收起，另一只手捏住拖到右上角（GardenMap.kt）
+            val map = runCatching { GardenMap(ctx).also { content.addEntity(it.entity) } }.onFailure { Log.e(TAG, "map", it) }.getOrNull(); var mapForce: String? = null
+            cleanups += { map?.let { runCatching { content.removeEntity(it.entity) } } }
             var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, if (Interact.revisit) WalkHint.AGAIN else WalkHint.WELCOME, if (Interact.revisit) 10f else 30f).also { content.addEntity(it.entity) } else null
             cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
             // 章节牌下方的手势演示：向前走、向后退，做到了就换下一个（从漩涡回来时不再演示）
@@ -284,7 +287,8 @@ object BlockLoader {
                 } else {
                     if (now - lastStickRead > 500) { lastStickRead = now
                         dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray()
-                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray() }
+                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray()
+                        mapForce = dbg("map") }
                     val sx = dbgStick?.get(0) ?: lx; val sy = dbgStick?.get(1) ?: ly; val tr = dbgStick?.get(2) ?: rx
                     var moved = false
                     if (swim.active) {
@@ -327,6 +331,9 @@ object BlockLoader {
                         if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
                         hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
                         palmUp = hands.palmUp
+                        map?.let { m -> var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
+                            m.tick(dt, hands.pose, hp, hmd.latestData?.hmdPose?.rotation, Interact.pickedIds(), pos[0], pos[1], atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off),
+                                com.example.secretgarden.ReturnPopup.showing, mapForce) }
                         if (hideHint) { hideHint = false; hint?.let { content.removeEntity(it.entity) }; hint = null }
                         hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, hands.touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
                     }

@@ -49,6 +49,8 @@ internal class HeadPose {
 /** 垃圾全部捡完后的弹窗：面向用户浮在眼前约 1 m，转身走开时会慢慢跟过来 */
 internal class ReturnPopup(private val content: SpatialViewContent, private val toRoom: Boolean, private val palmUp: () -> Float, private val onReturn: () -> Unit, private val onStay: () -> Unit) {
     companion object {
+        /** 弹窗正在显示（地图这时不随手掌弹出，避免和"摊开手掌 · 再逛逛"冲突） */
+        @Volatile var showing = false
         private val RET get() = RectF(220f, 386f, 620f, 786f)
         private val STAY get() = RectF(720f, 440f, 1028f, 748f)
         /** 弹窗画面：上面一块文字牌，下面两个圆形图标 */
@@ -78,6 +80,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
     private var wait = true       // 弹窗出现时手掌正好摊着不算，先放下再摊开
 
     init {
+        showing = true
         mat = Geo.textured(draw(), BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
         val panel = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), WM, H * px), mat)
         root.addChild(panel)
@@ -135,7 +138,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         if (back) onReturn() else { close(); onStay() }
     }
 
-    fun close() { head.stop(); runCatching { content.removeEntity(root) }; runCatching { root.destroy(true) } }
+    fun close() { showing = false; head.stop(); runCatching { content.removeEntity(root) }; runCatching { root.destroy(true) } }
 }
 
 /** 包住头部的黑色小球：透明度渐变 = 闭眼，用来遮住场景切换 */

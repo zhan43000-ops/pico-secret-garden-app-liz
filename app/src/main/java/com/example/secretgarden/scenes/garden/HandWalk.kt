@@ -34,13 +34,17 @@ class HandWalk {
     var palmUp = 0f; private set
     private var upNow = false
     private var lastMode = ""; private var logT = 0L
+    /** 地图用的单手状态（世界坐标）：0 左手、1 右手 */
+    class Pose { var seen = false; var palm = Vector3(0f, 0f, 0f); var normal = Vector3(0f, 1f, 0f); var flat = false; var fist = false; var pinch = false; var grip = Vector3(0f, 0f, 0f) }
+    val pose = arrayOf(Pose(), Pose())
 
     private fun sub(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
     private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z
     private fun len(a: Vector3) = sqrt(dot(a, a))
 
     private fun sample(st: State, h: PaddleCore.Hand, p: HandPose?, isLeft: Boolean, head: Vector3, yaw: Float, now: Long, dt: Float): PaddleCore.Sample? {
-        if (p == null) { st.pinching = false; st.why = "lost"; return null }
+        val ps = pose[if (isLeft) 0 else 1]
+        if (p == null) { st.pinching = false; st.why = "lost"; ps.seen = false; ps.flat = false; ps.fist = false; ps.pinch = false; return null }
         st.why = "ok"
         fun j(i: HandJoint.Index) = p.joint(i).position
         val thumb = j(HandJoint.Index.THUMB_TIP); val index = j(HandJoint.Index.INDEX_TIP)
@@ -57,6 +61,14 @@ class HandWalk {
         fun open(tip: HandJoint.Index, base: HandJoint.Index) = len(sub(j(tip), w)) > 1.45f * len(sub(j(base), w))
         if (!st.pinching && gap > 0.05f && n.y / nl > 0.72f && h.speed < 0.25f && open(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_PROXIMAL) &&
             open(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_PROXIMAL) && open(HandJoint.Index.RING_TIP, HandJoint.Index.RING_PROXIMAL)) upNow = true
+        // 地图：手掌摊平（掌心朝上或朝向自己、四指伸直）、握拳（三指指尖收回到指根以内）、捏合
+        fun curled(tip: HandJoint.Index, base: HandJoint.Index) = len(sub(j(tip), w)) < 1.12f * len(sub(j(base), w))
+        ps.seen = true; ps.palm = j(HandJoint.Index.PALM); ps.normal = Vector3(n.x / nl, n.y / nl, n.z / nl); ps.pinch = st.pinching
+        ps.grip = Vector3((thumb.x + index.x) / 2, (thumb.y + index.y) / 2, (thumb.z + index.z) / 2)
+        ps.flat = !st.pinching && gap > 0.045f && n.y / nl > 0.55f && open(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_PROXIMAL) &&
+            open(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_PROXIMAL) && open(HandJoint.Index.RING_TIP, HandJoint.Index.RING_PROXIMAL)
+        ps.fist = curled(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_PROXIMAL) && curled(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_PROXIMAL) &&
+            curled(HandJoint.Index.RING_TIP, HandJoint.Index.RING_PROXIMAL)
         val palm = j(HandJoint.Index.PALM); val toHead = sub(head, palm)
         if (h.speed < 0.12f && dot(n, toHead) / (nl * len(toHead)).coerceAtLeast(1e-6f) > 0.8f) st.still += dt else st.still = 0f
         if (st.still > 0.4f) { st.why = "palm"; st.blockedUntil = maxOf(st.blockedUntil, now + 100) }

@@ -191,12 +191,15 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
              fun headYawNow(): Float? = runCatching {
                  val q = hmd?.latestData?.hmdPose?.rotation ?: return@runCatching null
                  if (q.w == 1f && q.x == 0f && q.y == 0f && q.z == 0f) return@runCatching null
-@@ -183,27 +227,124 @@
+@@ -183,27 +227,131 @@
              var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
              fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
              if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
 -            var zEye = pos[2]; var lastBoatDbg = 0L
 +            val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
++            // 地图：摊开手掌浮现，握拳收起，另一只手捏住拖到右上角（GardenMap.kt）
++            val map = runCatching { GardenMap(ctx).also { content.addEntity(it.entity) } }.onFailure { Log.e(TAG, "map", it) }.getOrNull(); var mapForce: String? = null
++            cleanups += { map?.let { runCatching { content.removeEntity(it.entity) } } }
 +            var hint: WalkHint? = if (at == null) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, if (Interact.revisit) WalkHint.AGAIN else WalkHint.WELCOME, if (Interact.revisit) 10f else 30f).also { content.addEntity(it.entity) } else null
 +            cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
 +            // 章节牌下方的手势演示：向前走、向后退，做到了就换下一个（从漩涡回来时不再演示）
@@ -256,7 +259,8 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
                      if (now - lastStickRead > 500) { lastStickRead = now
 -                        dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray() }
 +                        dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray()
-+                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray() }
++                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray()
++                        mapForce = dbg("map") }
                      val sx = dbgStick?.get(0) ?: lx; val sy = dbgStick?.get(1) ?: ly; val tr = dbgStick?.get(2) ?: rx
                      var moved = false
 +                    if (swim.active) {
@@ -299,6 +303,9 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
 +                        if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
 +                        hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
 +                        palmUp = hands.palmUp
++                        map?.let { m -> var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
++                            m.tick(dt, hands.pose, hp, hmd.latestData?.hmdPose?.rotation, Interact.pickedIds(), pos[0], pos[1], atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off),
++                                com.example.secretgarden.ReturnPopup.showing, mapForce) }
 +                        if (hideHint) { hideHint = false; hint?.let { content.removeEntity(it.entity) }; hint = null }
 +                        hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, hands.touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
 +                    }
@@ -322,7 +329,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
                      if (abs(tr) > 0.7f && !turnLatch) {        // snap turn 30 deg (right = clockwise seen from above)
                          turnLatch = true
                          val a = Math.toRadians(if (tr > 0) -30.0 else 30.0); val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
-@@ -219,16 +360,7 @@
+@@ -219,16 +367,7 @@
                          val fx = -sin(g); val fy = cos(g)
                          val v = (if (Boat.riding) Boat.BOAT_SPEED else WALK_SPEED) * dt * minOf(1f, mag)
                          // forward (fx,fy) * stick y + right (fy,-fx) * stick x, normalised
@@ -483,7 +490,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
              for (i in 0 until arr.length()) {
                  val o = arr.getJSONObject(i)
                  val id = o.getInt("id")
-@@ -61,29 +83,52 @@
+@@ -61,29 +83,54 @@
                  root.addChild(col)
  
                  val isSplat = o.getString("trash_kind") == "spz"
@@ -542,10 +549,12 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
 +        for (it in items) if (it.beacon.enabled) { val q = Geo.tf(it.beacon).position
 +        Geo.pose(it.beacon, q, com.pico.spatial.core.math.Quat(Vector3(0f, 1f, 0f), kotlin.math.atan2(px - q.x, -py - q.z)), 1f + 0.10f * kotlin.math.sin(time * 1.8f + it.id)) } }
 +
++    /** 已拾起的垃圾编号（地图用：对应金点隐藏，计数 = 下方开了几朵花） */
++    fun pickedIds(): Set<Int> = items.filter { it.picked }.map { it.id }.toSet()
      private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
  
      fun onTap(e: Entity?) {
-@@ -91,34 +136,45 @@
+@@ -91,34 +138,45 @@
          pick(it, "tap")
      }
  
