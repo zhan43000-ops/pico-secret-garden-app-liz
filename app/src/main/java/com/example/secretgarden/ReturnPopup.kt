@@ -51,19 +51,15 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
     companion object {
         /** 弹窗正在显示（地图这时不随手掌弹出，避免和"摊开手掌 · 再逛逛"冲突） */
         @Volatile var showing = false
-        private val RET get() = RectF(220f, 386f, 620f, 786f)
-        private val STAY get() = RectF(720f, 440f, 1028f, 748f)
-        /** 弹窗画面：上面一块文字牌，下面两个圆形图标 */
+        private val RET get() = RectF(220f, 10f, 620f, 410f)
+        private val STAY get() = RectF(720f, 64f, 1028f, 372f)
+        /** 弹窗画面：只有两个圆形图标（原来上面的文字卡片去掉了，花园里改成剧情字幕 [Subtitle.ALL_PICKED]） */
         fun popup(toRoom: Boolean): Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { b ->
-            val c = Canvas(b); Glass.panel(c, RectF(20f, 16f, W - 20f, 340f), 110f, 18f)
-            fun line(s: String, y: Float, p: Paint) = c.drawText(s, W / 2f, y, p)
-            line(if (toRoom) "想回到自己的房间吗" else "花园重新焕发了生机", 122f, Glass.text(68f, true))
-            line(if (toRoom) "漩涡还开着，房间里的花也在等你" else "被遗落的东西都已拾起，列车正在等你回去", 208f, Glass.text(48f))
-            line(if (toRoom) "Your own flowers are waiting in your room" else "The garden is alive again · Your train is waiting", 284f, Glass.text(35f, color = Glass.INK2))
+            val c = Canvas(b)
             c.save(); c.translate(RET.left, RET.top); c.scale(400f / TapIcon.N, 400f / TapIcon.N); TapIcon.draw(c, if (toRoom) "捏一下 · 回到房间" else "捏一下 · 回到地铁", if (toRoom) Glass.Icon.ROOM else Glass.Icon.TRAIN); c.restore()
             c.save(); c.translate(STAY.left, STAY.top); c.scale(STAY_S, STAY_S); TapIcon.draw(c, "摊开手掌 · 再逛逛", Glass.Icon.PALM); c.restore()
         }
-        const val W = 1200; const val H = 790; const val WM = 0.66f; const val DIST = 1.1f; const val STAY_S = 0.8f; const val HOLD = 1.1f }
+        const val W = 1200; const val H = 420; const val WM = 0.66f; const val DIST = 1.1f; const val STAY_S = 0.8f; const val HOLD = 1.1f }
 
     private val head = HeadPose()
     private val root = Entity().also { it.setName("return_popup") }
@@ -78,6 +74,8 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         c.drawCircle(128f, 128f, 120f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; style = Paint.Style.STROKE; strokeWidth = 5f }) }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
     private val ring = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), 232f * STAY_S * WM / W, 232f * STAY_S * WM / W), ringMat)
     private var wait = true       // 弹窗出现时手掌正好摊着不算，先放下再摊开
+    /** 剧情二｜完成拾取：字幕一直留到做出选择；图标等问句出来后再出现 */
+    private val story: Subtitle? = if (toRoom) null else Subtitle(content, Subtitle.ALL_PICKED, Float.MAX_VALUE)
 
     init {
         showing = true
@@ -106,8 +104,9 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
     fun tick(dt0: Float) {
         val dt = dt0.coerceIn(0f, 0.05f)
         val ok = head.read()
-        if (!placed) { if (!ok && t < 1f) { t += dt; return }; placed = true; t = 0f; yaw = head.yaw; pos = head.pos }
+        if (!placed) { if (!ok && t < 1f) { t += dt; return }; placed = true; t = if (story != null) -(Subtitle.STEP * (Subtitle.ALL_PICKED.size - 1) + Subtitle.IN) else 0f; yaw = head.yaw; pos = head.pos }
         t += dt
+        story?.tick(dt, head.pos, head.yaw)
         val two = 2f * PI.toFloat()
         var d = (head.yaw - yaw) % two; if (d > PI) d -= two; if (d < -PI) d += two
         val far = Geo.len(Geo.sub(head.pos, pos))
@@ -122,7 +121,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         ringMat.setOpacity(if (f > 0f) k else 0f); Geo.tf(ring).setScaleVector(Vector3(f.coerceAtLeast(0.001f), f.coerceAtLeast(0.001f), 1f))
         if (f >= 1f) { choose(false); return }
         mat.setOpacity(k)
-        Geo.pose(root, Geo.add(origin, pos, Vector3(-sin(yaw) * DIST, 0.06f - 0.05f * (1f - k) + 0.004f * sin(t * 1.2f), -cos(yaw) * DIST)),
+        Geo.pose(root, Geo.add(origin, pos, Vector3(-sin(yaw) * DIST, 0.07f - 0.05f * (1f - k) + 0.004f * sin(t * 1.2f), -cos(yaw) * DIST)),
             Quat(Vector3(0f, 1f, 0f), yaw), 0.92f + 0.08f * k)
     }
 
@@ -134,11 +133,11 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
 
     fun choose(back: Boolean) {
         if (chosen || t < 1f) return
-        chosen = true; SoundEngine.lock()
+        chosen = true; SoundEngine.lock(); story?.dismiss()
         if (back) onReturn() else { close(); onStay() }
     }
 
-    fun close() { showing = false; head.stop(); runCatching { content.removeEntity(root) }; runCatching { root.destroy(true) } }
+    fun close() { showing = false; story?.remove(); head.stop(); runCatching { content.removeEntity(root) }; runCatching { root.destroy(true) } }
 }
 
 /** 包住头部的黑色小球：透明度渐变 = 闭眼，用来遮住场景切换 */

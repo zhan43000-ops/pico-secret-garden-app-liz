@@ -79,7 +79,6 @@ object SceneDirector {
             "tap_room" to tap.bitmap("捏一下 · 回到房间", Glass.Icon.ROOM), "tap_stay" to tap.bitmap("摊开手掌 · 再逛逛", Glass.Icon.PALM),
             "label_searching" to com.example.secretgarden.scenes.subway.handLabel("左手 识别中"), "label_aligning" to com.example.secretgarden.scenes.subway.handLabel("右手 对齐中 60%"), "label_done" to com.example.secretgarden.scenes.subway.handLabel("右手 ✓已对齐"),
             "card_garden" to com.example.secretgarden.scenes.garden.welcome(w.WELCOME), "card_chapter2" to com.example.secretgarden.scenes.garden.welcome(RealityScene.INTRO),
-            "card_again" to com.example.secretgarden.scenes.garden.short(w.AGAIN), "card_dock" to com.example.secretgarden.scenes.garden.short(w.DOCK), "card_swim" to com.example.secretgarden.scenes.garden.short(w.SWIM), "card_boat" to com.example.secretgarden.scenes.garden.short(w.BOAT),
             "popup_return" to ReturnPopup.popup(false), "popup_room" to ReturnPopup.popup(true)))
     }
 

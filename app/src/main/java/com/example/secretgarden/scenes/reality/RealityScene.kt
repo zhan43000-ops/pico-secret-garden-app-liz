@@ -48,6 +48,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     private val bouquet = RoomBouquet(pool)
     private var hands: HandTrackingProvider? = null
     private var gate: VortexGate? = null; private var hint: WalkHint? = null; var tapHint = false
+    private var story: com.example.secretgarden.Subtitle? = null
     /** 章节牌下方的手势演示：抛花、挥花束 */
     private var guide: com.example.secretgarden.scenes.garden.GestureGuide? = null
     private var time = 0f; private var ready = false; private var blooms = 0; private var gateAt = Float.MAX_VALUE; private var told = false
@@ -71,6 +72,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
     fun unmount() {
         ready = false; scope.cancel(); room.stop(); runCatching { hands?.stop() }; head.stop(); pool.shutdown()
         hint?.let { runCatching { content.removeEntity(it.entity) } }; hint = null
+        story?.remove(); story = null
         guide?.let { it.dispose(); runCatching { content.removeEntity(it.entity) } }; guide = null
         runCatching { content.removeEntity(root) }; runCatching { root.destroy(true) }
     }
@@ -96,7 +98,6 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         Log.i(TAG, "planted #$blooms on ${h.label} at ${h.p}")
         if (blooms == 1 && gate == null) gateAt = time + 12f
         if (blooms == 3) air.guide = gate?.at
-        if (blooms == 6 && !told) { told = true; say(listOf("房间里，开满了你送出的花", "跟着飘走的花，去角落里找找漩涡", "Follow the drifting flowers to the hidden vortex")) }
     }
 
     /** 轻轻松手：花就插在松手的地方（杯子、笔筒、屏幕上沿…），下面有表面时茎一直伸到那里 */
@@ -164,7 +165,13 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         air.tick(dt, time, head.pos, head.yaw, room.floorY)
         val it = clusters.iterator(); while (it.hasNext()) { val c = it.next(); c.tick(dt, time); if (c.gone) { root.removeChild(c.entity); c.entity.destroy(true); it.remove() } }
         if (gate == null && time > gateAt) openGate(room.corner(head.pos, head.yaw))
-        gate?.let { g -> g.tick(dt, head.pos); SoundEngine.gardenTarget = .9f * Geo.smooth((3f - g.dist) / 2f) }          // 越靠近漩涡，越听得见花园
+        gate?.let { g -> g.tick(dt, head.pos); SoundEngine.gardenTarget = .9f * Geo.smooth((3f - g.dist) / 2f)          // 越靠近漩涡，越听得见花园
+            // 剧情三｜发现通道：第一次走近漩涡（2 m 内），或在 5 m 内正眼看向它（约 22 度以内）
+            if (!told) { val d = Geo.sub(g.at, head.pos); val l = kotlin.math.hypot(d.x, d.z).coerceAtLeast(.01f)
+                val look = (-sin(head.yaw) * d.x - cos(head.yaw) * d.z) / l
+                if (g.dist < 2f || (g.dist < 5f && look > .93f)) { told = true; hint?.dismiss(); story?.remove()
+                    story = com.example.secretgarden.Subtitle(content, com.example.secretgarden.Subtitle.PASSAGE); Log.i(TAG, "story: passage (dist=${g.dist})") } } }
+        story?.let { st -> if (!st.tick(dt, head.pos, head.yaw)) story = null }
         hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
         dbgT += dt; if (dbgT > .5f) { dbgT = 0f; debug() }
         logT += dt; if (logT > 5f) { logT = 0f; Log.i(TAG, "dt=%.1fms planes=${room.count} mesh=${room.patches} clusters=${clusters.size} gate=${gate?.dist} right=${if (freshR.stale) "lost" else right.p?.let { Geo.sub(it, head.pos) }}".format(dt0 * 1000)) }
