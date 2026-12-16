@@ -79,11 +79,11 @@ object Glass {
         // 很淡的投影，让白牌在亮处也看得出边界
         c.save(); c.clipOutPath(shape)
         c.drawPath(shape, a().apply { color = 0x01000000; setShadowLayer(rim * 3f, 0f, rim, 0x33302410) }); c.restore()
-        c.drawPath(shape, a().apply { shader = LinearGradient(r.left, r.top, r.left, r.bottom, intArrayOf(0xB8FFFFFF.toInt(), 0x9EFBF8F0.toInt(), 0xA8F6F1E4.toInt()), floatArrayOf(0f, .6f, 1f), Shader.TileMode.CLAMP) })
+        c.drawPath(shape, a().apply { shader = LinearGradient(r.left, r.top, r.left, r.bottom, intArrayOf(0xDEFFFFFF.toInt(), 0xCCFFFEFA.toInt(), 0xD1FCF9F1.toInt()), floatArrayOf(0f, .6f, 1f), Shader.TileMode.CLAMP) })
         c.save(); c.clipPath(shape)
         // 磨砂颗粒：固定种子的细小明暗点
         val rnd = java.util.Random(7); val dots = (r.width() * r.height() / 18f).toInt().coerceAtMost(30000)
-        val lite = a().apply { color = 0x2EFFFFFF }; val dark = a().apply { color = 0x0F6B5A3A }
+        val lite = a().apply { color = 0x38FFFFFF }; val dark = a().apply { color = 0x096B5A3A }
         for (k in 0 until dots) { val x = r.left + rnd.nextFloat() * r.width(); val y = r.top + rnd.nextFloat() * r.height(); c.drawCircle(x, y, .9f + rnd.nextFloat() * .9f, if (k % 3 == 0) dark else lite) }
         c.restore()
         // 细金锁边 + 内侧一道极细的白线
