@@ -24,11 +24,11 @@
   "intro": {
     "assemble": 7.2,
     "window": 0.4,
-    "splatFadeStart": 7.6,
-    "splatFade": 1.0,
+    "splatFadeStart": 11.8,
+    "splatFade": 1.6,
     "meshDelay": 0.3,
     "meshFade": 0.8,
-    "pointsFade": 0.8
+    "pointsFade": 1.2
   },
   "garden": {
     "eyeHeight": 0.65,

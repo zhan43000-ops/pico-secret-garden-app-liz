@@ -70,6 +70,8 @@ object BlockLoader {
     var tapHint = false
     /** 单手摊开、掌心朝上已经保持的秒数（弹窗用） */
     var palmUp = 0f; private set
+    /** 摆手进度 0..1（"再逛逛"） */
+    var wave = 0f; private set
     private val cleanups = ArrayList<() -> Unit>()      // 直接加到 content 里的东西（提示牌、水花）和手势追踪，离开花园时收走
     private var frameCb: Choreographer.FrameCallback? = null
 
@@ -331,7 +333,7 @@ object BlockLoader {
                         } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
                         if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
                         hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
-                        palmUp = hands.palmUp
+                        palmUp = hands.palmUp; wave = hands.wave
                         story?.let { st -> if (!st.tick(dt, hp, yawNow)) story = null }
                         map?.let { m -> var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
                             m.tick(dt, hands.pose, hp, hmd.latestData?.hmdPose?.rotation, Interact.pickedIds(), pos[0], pos[1], atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off),

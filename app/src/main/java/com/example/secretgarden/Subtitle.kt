@@ -34,7 +34,7 @@ internal class Subtitle(private val content: SpatialViewContent, private val lin
         /** 剧情一｜抵达码头 */
         val DOCK = listOf("欢迎来到码头。", "你可以乘着叶子船，渡过眼前的小溪，", "也可以纵身跃入水中，游向对岸。")
         /** 剧情二｜完成拾取 */
-        val ALL_PICKED = listOf("谢谢你，拾起了秘密花园里所有的垃圾。", "地铁即将到站，", "你想回到地铁上了吗？")
+        val ALL_PICKED = listOf("谢谢你，拾起了秘密花园里所有的垃圾。", "列车即将到站，", "你想回到列车上了吗？")
         /** 剧情三｜发现通道 */
         val PASSAGE = listOf("咦，你似乎发现了一条熟悉的通道。", "穿过这里，就能再次回到秘密花园。")
 

@@ -36,7 +36,7 @@ object Boat {
     /** 小船上方的图标：4 米内"捏一下 上船"，更远时提示走近 */
     fun tickIcons(root: Entity, dt: Float, px: Float, py: Float) {
         if (!ready) return
-        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", com.example.secretgarden.Glass.Icon.BOAT, 0.36f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", com.example.secretgarden.Glass.Icon.BOAT, 0.36f).also { farIcon = it }
+        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", com.example.secretgarden.Glass.Icon.BOAT, 0.26f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", com.example.secretgarden.Glass.Icon.BOAT, 0.26f).also { farIcon = it }
         val d = hypot(px - x, py - y); val k = if (d > 0.1f) minOf(0.7f, d * 0.4f) / d else 0f
         val p = Vector3(x + (px - x) * k, z + 0.82f, -(y + (py - y) * k))
         n.tick(dt, if (!riding && d < BOARD_DIST - 0.2f) p else null, px, -py); f.tick(dt, if (!riding && d >= BOARD_DIST - 0.2f && d < 9f) p else null, px, -py)

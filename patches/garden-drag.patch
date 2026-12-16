@@ -22,7 +22,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
   *   spin    extra yaw (deg) per block about its own origin (debug)
   *   at      "x,y,dx,dy" Blender standpoint + look direction (no tour)
   *   s       arc length on the tour to stand at (no tour)
-@@ -46,15 +48,42 @@
+@@ -46,15 +48,44 @@
   */
  object BlockLoader {
      private const val TAG = "GardenBlocks"
@@ -49,6 +49,8 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
 +    var tapHint = false
 +    /** 单手摊开、掌心朝上已经保持的秒数（弹窗用） */
 +    var palmUp = 0f; private set
++    /** 摆手进度 0..1（"再逛逛"） */
++    var wave = 0f; private set
 +    private val cleanups = ArrayList<() -> Unit>()      // 直接加到 content 里的东西（提示牌、水花）和手势追踪，离开花园时收走
 +    private var frameCb: Choreographer.FrameCallback? = null
 +
@@ -66,7 +68,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
      /** debug: extra yaw (deg) of each splat block about its own origin (file "spin") */
      var spinDeg = 0f
  
-@@ -70,6 +99,18 @@
+@@ -70,6 +101,18 @@
          }
      }
  
@@ -85,7 +87,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
      fun start(ctx: Context, content: SpatialViewContent, root: Entity, head: Vector3, headYaw: Float) {
          val js = JSONObject(ctx.assets.open("garden/blocks.json").bufferedReader().readText())
          val bj = js.getJSONArray("blocks")
-@@ -86,8 +127,9 @@
+@@ -86,8 +129,9 @@
          val want = dbg("blocks")?.split(",")?.map { it.trim() }
          val use = blocks.filter { if (want != null) it.name in want else it.def }
          spinDeg = dbg("spin")?.toFloat() ?: 0f
@@ -97,7 +99,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
          val at = dbg("at")?.split(",")?.map { it.trim().toFloat() }
          val sFix = dbg("s")?.toFloat()
          val free = java.io.File(ext, "free").exists()
-@@ -102,8 +144,9 @@
+@@ -102,8 +146,9 @@
              return floatArrayOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t) to floatArrayOf(b[0] - a[0], b[1] - a[1])
          }
          var yawSmooth: Float? = null
@@ -108,7 +110,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
              val gardenYaw = atan2(-tan[0], tan[1])
              var a = headYaw - gardenYaw
              val prev = yawSmooth
-@@ -113,51 +156,51 @@
+@@ -113,51 +158,51 @@
              val rx = c * cam.x + s * cam.z; val rz = -s * cam.x + c * cam.z
              root.components[TransformComponent::class.java]?.apply {
                  setScaleVector(Vector3(1f, 1f, 1f)); setQuaternion(Quat(Vector3(0f, 1f, 0f), a))
@@ -183,7 +185,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
              // controller thumbsticks
              var lx = 0f; var ly = 0f; var rx = 0f; var btnLatch = false
              val ctl = ControllerTrackingProvider()
-@@ -170,6 +213,7 @@
+@@ -170,6 +215,7 @@
              }.onFailure { Log.e(TAG, "controller provider failed", it) }
              // 12-11: live head yaw (same convention as HomeStage.readHead) for head-relative walking
              val hmd = runCatching { HMDTrackingProvider().also { it.start() } }.onFailure { Log.e(TAG, "hmd provider failed", it) }.getOrNull()
@@ -191,7 +193,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
              fun headYawNow(): Float? = runCatching {
                  val q = hmd?.latestData?.hmdPose?.rotation ?: return@runCatching null
                  if (q.w == 1f && q.x == 0f && q.y == 0f && q.z == 0f) return@runCatching null
-@@ -183,27 +227,133 @@
+@@ -183,27 +229,133 @@
              var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
              fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
              if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
@@ -303,7 +305,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
 +                        } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
 +                        if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
 +                        hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
-+                        palmUp = hands.palmUp
++                        palmUp = hands.palmUp; wave = hands.wave
 +                        story?.let { st -> if (!st.tick(dt, hp, yawNow)) story = null }
 +                        map?.let { m -> var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
 +                            m.tick(dt, hands.pose, hp, hmd.latestData?.hmdPose?.rotation, Interact.pickedIds(), pos[0], pos[1], atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off),
@@ -331,7 +333,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
                      if (abs(tr) > 0.7f && !turnLatch) {        // snap turn 30 deg (right = clockwise seen from above)
                          turnLatch = true
                          val a = Math.toRadians(if (tr > 0) -30.0 else 30.0); val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
-@@ -219,16 +369,7 @@
+@@ -219,16 +371,7 @@
                          val fx = -sin(g); val fy = cos(g)
                          val v = (if (Boat.riding) Boat.BOAT_SPEED else WALK_SPEED) * dt * minOf(1f, mag)
                          // forward (fx,fy) * stick y + right (fy,-fx) * stick x, normalised
@@ -370,7 +372,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Boat.kt b/
 +    /** 小船上方的图标：4 米内"捏一下 上船"，更远时提示走近 */
 +    fun tickIcons(root: Entity, dt: Float, px: Float, py: Float) {
 +        if (!ready) return
-+        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", com.example.secretgarden.Glass.Icon.BOAT, 0.36f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", com.example.secretgarden.Glass.Icon.BOAT, 0.36f).also { farIcon = it }
++        val n = nearIcon ?: TapIcon(root, "捏一下 · 上船", com.example.secretgarden.Glass.Icon.BOAT, 0.26f).also { nearIcon = it }; val f = farIcon ?: TapIcon(root, "走近后可上船", com.example.secretgarden.Glass.Icon.BOAT, 0.26f).also { farIcon = it }
 +        val d = hypot(px - x, py - y); val k = if (d > 0.1f) minOf(0.7f, d * 0.4f) / d else 0f
 +        val p = Vector3(x + (px - x) * k, z + 0.82f, -(y + (py - y) * k))
 +        n.tick(dt, if (!riding && d < BOARD_DIST - 0.2f) p else null, px, -py); f.tick(dt, if (!riding && d >= BOARD_DIST - 0.2f && d < 9f) p else null, px, -py)

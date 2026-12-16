@@ -47,19 +47,19 @@ internal class HeadPose {
 }
 
 /** 垃圾全部捡完后的弹窗：面向用户浮在眼前约 1 m，转身走开时会慢慢跟过来 */
-internal class ReturnPopup(private val content: SpatialViewContent, private val toRoom: Boolean, private val palmUp: () -> Float, private val onReturn: () -> Unit, private val onStay: () -> Unit) {
+internal class ReturnPopup(private val content: SpatialViewContent, private val toRoom: Boolean, private val wave: () -> Float, private val onReturn: () -> Unit, private val onStay: () -> Unit) {
     companion object {
-        /** 弹窗正在显示（地图这时不随手掌弹出，避免和"摊开手掌 · 再逛逛"冲突） */
+        /** 弹窗正在显示（地图这时不随手掌弹出，避免和"摆摆手 · 再逛逛"冲突） */
         @Volatile var showing = false
         private val RET get() = RectF(220f, 10f, 620f, 410f)
         private val STAY get() = RectF(720f, 64f, 1028f, 372f)
         /** 弹窗画面：只有两个圆形图标（原来上面的文字卡片去掉了，花园里改成剧情字幕 [Subtitle.ALL_PICKED]） */
         fun popup(toRoom: Boolean): Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { b ->
             val c = Canvas(b)
-            c.save(); c.translate(RET.left, RET.top); c.scale(400f / TapIcon.N, 400f / TapIcon.N); TapIcon.draw(c, if (toRoom) "捏一下 · 回到房间" else "捏一下 · 回到地铁", if (toRoom) Glass.Icon.ROOM else Glass.Icon.TRAIN); c.restore()
-            c.save(); c.translate(STAY.left, STAY.top); c.scale(STAY_S, STAY_S); TapIcon.draw(c, "摊开手掌 · 再逛逛", Glass.Icon.PALM); c.restore()
+            c.save(); c.translate(RET.left, RET.top); c.scale(400f / TapIcon.N, 400f / TapIcon.N); TapIcon.draw(c, if (toRoom) "捏一下 · 回到房间" else "捏一下 · 回到列车", if (toRoom) Glass.Icon.ROOM else Glass.Icon.TRAIN); c.restore()
+            c.save(); c.translate(STAY.left, STAY.top); c.scale(STAY_S, STAY_S); TapIcon.draw(c, "摆摆手 · 再逛逛", Glass.Icon.BYE); c.restore()
         }
-        const val W = 1200; const val H = 420; const val WM = 0.66f; const val DIST = 1.1f; const val STAY_S = 0.8f; const val HOLD = 1.1f }
+        const val W = 1200; const val H = 420; const val WM = 0.66f; const val DIST = 1.1f; const val STAY_S = 0.8f }
 
     private val head = HeadPose()
     private val root = Entity().also { it.setName("return_popup") }
@@ -73,7 +73,8 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         c.drawCircle(128f, 128f, 124f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FFFFFF })
         c.drawCircle(128f, 128f, 120f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; style = Paint.Style.STROKE; strokeWidth = 5f }) }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
     private val ring = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), 232f * STAY_S * WM / W, 232f * STAY_S * WM / W), ringMat)
-    private var wait = true       // 弹窗出现时手掌正好摊着不算，先放下再摊开
+    private var wait = true       // 弹窗出现前就在摆的不算，先停下再摆
+    private var shown = 0f
     /** 剧情二｜完成拾取：字幕一直留到做出选择；图标等问句出来后再出现 */
     private val story: Subtitle? = if (toRoom) null else Subtitle(content, Subtitle.ALL_PICKED, Float.MAX_VALUE)
 
@@ -83,7 +84,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         val panel = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), WM, H * px), mat)
         root.addChild(panel)
         button("popup_return", RET)
-        // "再逛逛"不是按钮：手掌摊开朝上停住，图标后面的光盘慢慢长满就算选中
+        // "再逛逛"不是按钮：张开手左右摆几下，图标后面的光盘随之长满就算选中
         Geo.pose(ring, Vector3((STAY.centerX() - W / 2f) * px, -(STAY.top + 138f * STAY_S - H / 2f) * px, 0.002f), s = 0.001f)
         root.addChild(ring); val g = DrawOrderGroup.create(); Geo.drawOrder(panel, g, 100); Geo.drawOrder(ring, g, 101)
         origin = root.convertPositionFrom(Vector3(0f, 0f, 0f), null)
@@ -116,8 +117,9 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
             if (abs(d) < 0.03f && far < 0.02f) following = false
         }
         val k = Geo.smooth(t / 0.6f)
-        val up = palmUp(); if (up <= 0f) wait = false
-        val f = if (wait || t < 1f) 0f else ((up - 0.15f) / HOLD).coerceIn(0f, 1f)
+        val w = wave(); if (w <= 0.01f) wait = false
+        shown += ((if (wait || t < 1f) 0f else w) - shown) * (dt * 8f).coerceAtMost(1f)
+        val f = if (shown > 0.97f) 1f else shown
         ringMat.setOpacity(if (f > 0f) k else 0f); Geo.tf(ring).setScaleVector(Vector3(f.coerceAtLeast(0.001f), f.coerceAtLeast(0.001f), 1f))
         if (f >= 1f) { choose(false); return }
         mat.setOpacity(k)

@@ -75,8 +75,8 @@ object SceneDirector {
         val tap = com.example.secretgarden.scenes.garden.TapIcon; val w = com.example.secretgarden.scenes.garden.WalkHint
         Glass.export(app, mapOf(
             "tap_board" to tap.bitmap("捏一下 · 上船", Glass.Icon.BOAT), "tap_boat_far" to tap.bitmap("走近后可上船", Glass.Icon.BOAT),
-            "tap_vortex" to tap.bitmap("捏一下 · 回秘密花园", Glass.Icon.FLOWER), "tap_train" to tap.bitmap("捏一下 · 回到地铁", Glass.Icon.TRAIN),
-            "tap_room" to tap.bitmap("捏一下 · 回到房间", Glass.Icon.ROOM), "tap_stay" to tap.bitmap("摊开手掌 · 再逛逛", Glass.Icon.PALM),
+            "tap_vortex" to tap.bitmap("捏一下 · 回秘密花园", Glass.Icon.FLOWER), "tap_train" to tap.bitmap("捏一下 · 回到列车", Glass.Icon.TRAIN),
+            "tap_room" to tap.bitmap("捏一下 · 回到房间", Glass.Icon.ROOM), "tap_stay" to tap.bitmap("摆摆手 · 再逛逛", Glass.Icon.BYE),
             "label_searching" to com.example.secretgarden.scenes.subway.handLabel("左手 识别中"), "label_aligning" to com.example.secretgarden.scenes.subway.handLabel("右手 对齐中 60%"), "label_done" to com.example.secretgarden.scenes.subway.handLabel("右手 ✓已对齐"),
             "card_garden" to com.example.secretgarden.scenes.garden.welcome(w.WELCOME), "card_chapter2" to com.example.secretgarden.scenes.garden.welcome(RealityScene.INTRO),
             "popup_return" to ReturnPopup.popup(false), "popup_room" to ReturnPopup.popup(true)))
@@ -188,7 +188,7 @@ object SceneDirector {
         Log.i(TAG, "all litter picked -> popup")
         BlockLoader.hideHint = true
         SoundEngine.chapter()
-        popup = ReturnPopup(content, Interact.revisit, palmUp = { BlockLoader.palmUp }, onReturn = { returnToSubway() }, onStay = {
+        popup = ReturnPopup(content, Interact.revisit, wave = { BlockLoader.wave }, onReturn = { returnToSubway() }, onStay = {
             popup = null
             scope.launch { delay((cfg.f("daySubway", "popupAgain", 60f) * 1000).toLong()); showPopup() }
         })

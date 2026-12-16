@@ -30,7 +30,7 @@ object Glass {
         BOAT("上船", "M3 14.5h18l-2.4 4.3a2 2 0 0 1 -1.7 1H7.1a2 2 0 0 1 -1.7 -1Z M11.5 14.5V4 M11.5 4c3.6 1.4 5.8 3.9 6.3 7.5h-6.3"),
         OAR("划船", "M5 5l9.5 9.5 M13.2 16.2l3 -3l3.6 3.2a2 2 0 0 1 .1 2.9l-.6 .6a2 2 0 0 1 -2.9 -.1Z M3.5 6.5l3 -3 M3.5 19.5c1.2 -1 2.4 -1 3.6 0"),
         SWIM("游泳", "M2.5 17.5c1.6 -1.3 3.2 -1.3 4.8 0s3.2 1.3 4.7 0s3.2 -1.3 4.8 0s3.1 1.3 4.7 0 M5.5 13.2L10 8.6l5 4.6 M6.5 7l3.5 1.6 M17.8 7a1.9 1.9 0 1 0 0 3.8a1.9 1.9 0 0 0 0 -3.8Z"),
-        TRAIN("回到地铁", "M7.5 3h9A2.5 2.5 0 0 1 19 5.5v9a2.5 2.5 0 0 1 -2.5 2.5h-9A2.5 2.5 0 0 1 5 14.5v-9A2.5 2.5 0 0 1 7.5 3Z M5 10.5h14 M12 3v7.5 M8.6 13.8h.01 M15.4 13.8h.01 M8 17l-2 4 M16 17l2 4"),
+        TRAIN("回到列车", "M7.5 3h9A2.5 2.5 0 0 1 19 5.5v9a2.5 2.5 0 0 1 -2.5 2.5h-9A2.5 2.5 0 0 1 5 14.5v-9A2.5 2.5 0 0 1 7.5 3Z M5 10.5h14 M12 3v7.5 M8.6 13.8h.01 M15.4 13.8h.01 M8 17l-2 4 M16 17l2 4"),
         ROOM("回到房间", "M3.5 11.5L12 4l8.5 7.5 M6 9.5V20h12V9.5 M10 20v-5.5h4V20"),
         FLOWER("花 / 花园", "M7 4c2 .4 3.6 1.4 5 3c1.4 -1.6 3 -2.6 5 -3v5a5 5 0 0 1 -10 0Z M12 14v7 M12 20.5c-3 0 -5 -1.4 -5.5 -4c3 0 5 1.3 5.5 4Z M12 18.5c.4 -2.2 2 -3.4 4.6 -3.5c-.2 2.2 -1.8 3.4 -4.6 3.5Z"),
         VORTEX("漩涡", "M12 12a1.5 1.5 0 0 1 3 0a3 3 0 0 1 -6 0a4.5 4.5 0 0 1 9 0a6 6 0 0 1 -12 0a7.5 7.5 0 0 1 15 0"),
@@ -39,6 +39,7 @@ object Glass {
         WAVE("挥动花束", "M4 17.5c3 -6 5 -6 8 -2.6s5 3.6 8 -2.6 M6 8.5h.01 M12 5.5h.01 M18 6.5h.01"),
         HAND("双手对齐", "M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8 M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8 M20 16v2.5a1.5 1.5 0 0 1 -1.5 1.5H16 M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16 M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0 -7Z"),
         CHECK("已对齐", "M5 12.5l4.6 4.6L19 7.5"),
+        BYE("摆手", "M8 12.8V6.5a1.5 1.5 0 0 1 3 0V11 M11 10.5V4.5a1.5 1.5 0 0 1 3 0V11 M14 10.5V5.5a1.5 1.5 0 0 1 3 0V12 M17 11V8a1.5 1.5 0 0 1 3 0v6.5a6.5 6.5 0 0 1 -6.5 6.5c-2.6 0 -4 -1 -5.4 -3L5 13.8a1.5 1.5 0 0 1 2.4 -1.8L8 12.8 M4.6 3.2c-1.5 1.1 -2.3 2.6 -2.4 4.4 M21.6 18.2c1.1 -.9 1.8 -2 2 -3.4"),
     }
     private val paths = HashMap<Icon, Path>()
 
@@ -67,6 +68,30 @@ object Glass {
         val i = rim / 2f
         c.drawRoundRect(RectF(r.left + i, r.top + i, r.right - i, r.bottom - i), radius - i, radius - i, a().apply { style = Paint.Style.STROKE; strokeWidth = rim
             shader = LinearGradient(r.left, r.top, r.right, r.bottom, intArrayOf(0xFFFFFFFF.toInt(), 0x66FFFFFF, 0xD9FFFFFF.toInt()), null, Shader.TileMode.CLAMP) })
+    }
+
+    /**
+     * 动作指引图标用的磨砂白牌：半透明乳白底、细细的颗粒感、几乎没有反光，外圈一道细金锁边（配色取自章节提示牌的金边）。
+     */
+    fun frost(c: Canvas, r: RectF, radius: Float, rim: Float = 3f) {
+        val shape = Path().apply { addRoundRect(r, radius, radius, Path.Direction.CW) }
+        fun a() = Paint(Paint.ANTI_ALIAS_FLAG)
+        // 很淡的投影，让白牌在亮处也看得出边界
+        c.save(); c.clipOutPath(shape)
+        c.drawPath(shape, a().apply { color = 0x01000000; setShadowLayer(rim * 3f, 0f, rim, 0x33302410) }); c.restore()
+        c.drawPath(shape, a().apply { shader = LinearGradient(r.left, r.top, r.left, r.bottom, intArrayOf(0xB8FFFFFF.toInt(), 0x9EFBF8F0.toInt(), 0xA8F6F1E4.toInt()), floatArrayOf(0f, .6f, 1f), Shader.TileMode.CLAMP) })
+        c.save(); c.clipPath(shape)
+        // 磨砂颗粒：固定种子的细小明暗点
+        val rnd = java.util.Random(7); val dots = (r.width() * r.height() / 18f).toInt().coerceAtMost(30000)
+        val lite = a().apply { color = 0x2EFFFFFF }; val dark = a().apply { color = 0x0F6B5A3A }
+        for (k in 0 until dots) { val x = r.left + rnd.nextFloat() * r.width(); val y = r.top + rnd.nextFloat() * r.height(); c.drawCircle(x, y, .9f + rnd.nextFloat() * .9f, if (k % 3 == 0) dark else lite) }
+        c.restore()
+        // 细金锁边 + 内侧一道极细的白线
+        val i = rim / 2f
+        c.drawRoundRect(RectF(r.left + i, r.top + i, r.right - i, r.bottom - i), radius - i, radius - i, a().apply { style = Paint.Style.STROKE; strokeWidth = rim
+            shader = LinearGradient(r.left, r.top, r.right, r.bottom, intArrayOf(0xFFF6E3A8.toInt(), 0xFFC9A55E.toInt(), 0xFFE9CC86.toInt(), 0xFFB8924F.toInt()), floatArrayOf(0f, .4f, .7f, 1f), Shader.TileMode.CLAMP) })
+        val j = rim * 1.6f
+        c.drawRoundRect(RectF(r.left + j, r.top + j, r.right - j, r.bottom - j), radius - j, radius - j, a().apply { style = Paint.Style.STROKE; strokeWidth = rim * .35f; color = 0x66FFFFFF })
     }
 
     /** 圆形图标 */

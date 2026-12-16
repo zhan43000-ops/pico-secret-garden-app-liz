@@ -22,7 +22,8 @@ class HandWalk {
     fun stop() { started = false; runCatching { tracker.stop() } }
     suspend fun start() { runCatching { tracker.start(); started = true }.onFailure { Log.e(TAG, "hand tracking failed", it) }; Log.i(TAG, "started=$started") }
 
-    private class State { var blockedUntil = 0L; var pinching = false; var still = 0f; var why = "-" }
+    private class State { var blockedUntil = 0L; var pinching = false; var still = 0f; var why = "-"
+        val wave = WaveCounter() }
     private val ls = State(); private val rs = State()
     val core = PaddleCore()
     /** 刚刚捏合的位置（世界坐标），取走后清空 */
@@ -32,6 +33,8 @@ class HandWalk {
     val touch = ArrayList<Vector3>()
     /** 有一只手五指张开、掌心朝上停住了多久（秒） */
     var palmUp = 0f; private set
+    /** 摆手进度 0..1：张开的手左右摆过三下（每下横移 5 cm 以上）就满；不摆会慢慢退回 */
+    var wave = 0f; private set
     private var upNow = false
     private var lastMode = ""; private var logT = 0L
     /** 地图用的单手状态（世界坐标）：0 左手、1 右手 */
@@ -70,6 +73,9 @@ class HandWalk {
         ps.fist = curled(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_PROXIMAL) && curled(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_PROXIMAL) &&
             curled(HandJoint.Index.RING_TIP, HandJoint.Index.RING_PROXIMAL)
         val palm = j(HandJoint.Index.PALM); val toHead = sub(head, palm)
+        st.wave.step(!st.pinching && gap > 0.045f && open(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_PROXIMAL) &&
+            open(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_PROXIMAL) && open(HandJoint.Index.RING_TIP, HandJoint.Index.RING_PROXIMAL) && palm.y > head.y - 0.45f,
+            (palm.x - head.x) * cos(yaw) - (palm.z - head.z) * sin(yaw), dt)
         if (h.speed < 0.12f && dot(n, toHead) / (nl * len(toHead)).coerceAtLeast(1e-6f) > 0.8f) st.still += dt else st.still = 0f
         if (st.still > 0.4f) { st.why = "palm"; st.blockedUntil = maxOf(st.blockedUntil, now + 100) }
         val d = sub(palm, head)
@@ -85,6 +91,8 @@ class HandWalk {
         val d = runCatching { tracker.latestData }.getOrNull()
         val l = sample(ls, core.left, d?.left, true, head, yaw, now, dt); val r = sample(rs, core.right, d?.right, false, head, yaw, now, dt)
         palmUp = if (upNow) palmUp + dt else (palmUp - dt * 3f).coerceAtLeast(0f)
+        if (d?.left == null) ls.wave.step(false, 0f, dt); if (d?.right == null) rs.wave.step(false, 0f, dt)
+        wave = maxOf(ls.wave.value, rs.wave.value)
         core.update(l, r, now < ls.blockedUntil, now < rs.blockedUntil, now, dt)
         if (core.mode != lastMode || now - logT > (if (core.mode == "idle") 4000 else 1000)) {
             if (core.mode != "idle" || lastMode != "idle" || ls.why != "lost" || rs.why != "lost")

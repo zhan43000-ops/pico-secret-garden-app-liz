@@ -17,7 +17,7 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.atan2
 import kotlin.math.sin
 
-/** 漂在可互动物体上方的磨砂玻璃圆图标（下面一行字），始终朝向用户，可以直接对着它捏。样式见 [Glass] */
+/** 漂在可互动物体上方的磨砂白圆图标（细金锁边）（下面一行字），始终朝向用户，可以直接对着它捏。样式见 [Glass] */
 class TapIcon(root: Entity, label: String, icon: Glass.Icon, private val size: Float) {
     private val mat = Geo.textured(bitmap(label, icon), BlendingMode.TRANSPARENT).apply { setOpacity(0f); setDepthTest(false) }
     val entity: Entity = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), size, size), mat)
@@ -45,10 +45,10 @@ class TapIcon(root: Entity, label: String, icon: Glass.Icon, private val size: F
         /** 画一个 [N]×[N] 的图标（左上角在画布原点）；弹窗里的按钮也用它，保证样式一致 */
         fun draw(c: Canvas, label: String, icon: Glass.Icon) {
             val m = N / 2f
-            Glass.round(c, icon, m, 138f, 116f, 12f)
+            Glass.frost(c, RectF(m - 116f, 22f, m + 116f, 254f), 116f, 3f); Glass.glyph(c, icon, m, 138f, 116f * 1.08f)
             val p = Glass.text(44f, true); while (p.measureText(label) > N - 92f) p.textSize -= 1f
             val w = p.measureText(label) / 2f + 34f
-            Glass.panel(c, RectF(m - w, 286f, m + w, 364f), 39f, 10f, 2.5f); c.drawText(label, m, 325f - (p.ascent() + p.descent()) / 2f, p)
+            Glass.frost(c, RectF(m - w, 286f, m + w, 364f), 39f, 2.5f); c.drawText(label, m, 325f - (p.ascent() + p.descent()) / 2f, p)
         }
     }
 }
