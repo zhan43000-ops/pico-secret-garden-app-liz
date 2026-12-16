@@ -56,14 +56,15 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
 
     private class Track { var p: Vector3? = null; var v = Vector3(0f, 0f, 0f)
         fun add(n: Vector3?, dt: Float) { val o = p; if (n == null) { p = null; v = Vector3(0f, 0f, 0f) } else { if (o != null && dt > 0f) v = Geo.add(Geo.mul(v, .62f), Geo.mul(Geo.sub(n, o), .38f / dt)); p = n } } }
-    private val left = Track(); private val right = Track(); private var pinching = false; private var held: AirFlowers.Fly? = null; private var swingWait = 0f; private var fastT = 0f; private val queue = ArrayDeque<Seed>(); private var queueT = 0f
+    private val left = Track(); private val right = Track(); private var pinching = false; private var held: AirFlowers.Fly? = null; private val swing = SwingDetector(); private val queue = ArrayDeque<Seed>(); private var queueT = 0f
+    private val joys = ArrayList<JoyPop>(); private var joyAt = -9f
     private val touch = ArrayList<Vector3>(); private val freshL = com.example.secretgarden.HandFresh(); private val freshR = com.example.secretgarden.HandFresh()
 
     suspend fun mount() {
         Geo.pose(root, root.convertPositionFrom(Vector3(0f, 0f, 0f), null))          // 子实体坐标 = Stage 坐标
         root.addChild(air.entity); root.addChild(bouquet.entity); content.addEntity(root)
         if (HandPermission.granted(ctx)) hands = runCatching { HandTrackingProvider().also { it.start() } }.onFailure { Log.e(TAG, "hands", it) }.getOrNull()
-        room.start(scope)
+        room.start(scope); SoundEngine.airTarget = 0f
         head.read(); for (s in planted) grow(s, true)
         if (planted.isNotEmpty()) gateAt = 4f
         ready = true; Log.i(TAG, "mounted planted=${planted.size} hands=${hands != null}")
@@ -73,6 +74,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         ready = false; scope.cancel(); room.stop(); runCatching { hands?.stop() }; head.stop(); pool.shutdown()
         hint?.let { runCatching { content.removeEntity(it.entity) } }; hint = null
         story?.remove(); story = null
+        joys.forEach { it.dispose() }; joys.clear()
         guide?.let { it.dispose(); runCatching { content.removeEntity(it.entity) } }; guide = null
         runCatching { content.removeEntity(root) }; runCatching { root.destroy(true) }
     }
@@ -94,7 +96,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         f.on = false; val s = Seed(h.p, h.n, rnd.nextInt(), f.sp); air.burst(h.p, h.n, 9); planted += s; if (planted.size > MAX) planted.removeAt(0)
         queue.addLast(s); blooms++; if (blooms == 1) hint?.dismiss()
         val d = Geo.sub(h.p, head.pos); val pan = ((d.x * cos(head.yaw) - d.z * sin(head.yaw)) / Geo.len(d).coerceAtLeast(.3f)).coerceIn(-.8f, .8f)
-        SoundEngine.play("rustle", .5f, pan); SoundEngine.play("bloom", .8f, pan, 1.6f)
+        SoundEngine.play("rustle", .5f, pan); SoundEngine.play("bloom", .8f, pan, 1.6f); cheer(h.p, pan, 1.9f)
         Log.i(TAG, "planted #$blooms on ${h.label} at ${h.p}")
         if (blooms == 1 && gate == null) gateAt = time + 12f
         if (blooms == 3) air.guide = gate?.at
@@ -105,7 +107,14 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         f.on = false; val below = room.hit(f.p, Geo.add(f.p, Vector3(0f, -.16f, 0f))); val len = below?.let { (f.p.y - it.p.y).coerceAtLeast(.05f) } ?: .11f
         val s = Seed(Vector3(f.p.x, f.p.y - len, f.p.z), Vector3(0f, 1f, 0f), rnd.nextInt(), f.sp, len); planted += s; if (planted.size > MAX) planted.removeAt(0)
         grow(s, false); blooms++; if (blooms == 1) { hint?.dismiss(); if (gate == null) gateAt = time + 12f }
-        air.burst(f.p, s.n, 5); SoundEngine.play("bloom", .6f, 0f, .9f); Log.i(TAG, "placed #$blooms at ${f.p} below=${below?.label} stem=$len")
+        air.burst(f.p, s.n, 5); SoundEngine.play("bloom", .6f, 0f, .9f); cheer(f.p, 0f, 1.2f); Log.i(TAG, "placed #$blooms at ${f.p} below=${below?.label} stem=$len")
+    }
+
+    /** 种下花、花开之后：上方冒出一个开心的表情，配一声轻的钢琴和弦与鼓点。一次撒几朵只冒一个 */
+    private fun cheer(p: Vector3, pan: Float, delay: Float) {
+        if (time - joyAt < 2.5f) return; joyAt = time
+        val d = Geo.len(Geo.sub(p, head.pos)); val size = (.13f + .05f * d).coerceAtMost(.32f)
+        joys += JoyPop(root, Vector3(p.x, p.y + .30f + .05f * d, p.z), size, delay); SoundEngine.play("joy", .55f, pan, delay)
     }
 
     private fun toss(p: Vector3, v: Vector3) { air.take()?.let { it.p = p; it.v = v; SoundEngine.play("pickup", .45f) } }
@@ -125,17 +134,15 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
                 val sp = Geo.len(left.v); f.v = Geo.mul(left.v, if (sp > 4f) 5.6f / sp else 1.4f); Log.i(TAG, "release speed=$sp"); if (sp < .45f) place(f); guide?.saw(2) }; held = null }
             held?.let { it.p = Geo.add(mid, Vector3(0f, .02f, 0f)) }
         }
-        // 右手：花束；快速挥动就撒出几朵
-        swingWait -= dt
-        if (r == null) { right.add(null, dt); return null }
+        // 右手：花束；甩一下（看花束顶端的速度，手腕一抖也算）就撒出几朵
+        if (r == null) { right.add(null, dt); swing.step(false, 0f, 0f, 0f, dt); return null }
         val palm = j(r, HandJoint.Index.PALM); val ax = Geo.sub(j(r, HandJoint.Index.INDEX_PROXIMAL), j(r, HandJoint.Index.LITTLE_PROXIMAL)); val al = Geo.len(ax); right.add(palm, dt)
-        if (al < .01f) return null
-        val up = Geo.mul(ax, 1f / al); val sp = Geo.len(right.v)
-        fastT = if (sp > 2.4f && sp < 6.5f) fastT + dt else 0f          // 连续几帧都快才算挥手，追踪跳一下不算
-        if (fastT > .05f && swingWait <= 0f && time > 3f) { swingWait = 1f; val k = if (sp > 3.5f) 3.5f / sp else 1f
-            repeat(3) { toss(bouquet.top, Geo.add(Geo.mul(right.v, k * (.8f + .3f * rnd.nextFloat())), Vector3((rnd.nextFloat() - .5f) * .9f, .3f + .5f * rnd.nextFloat(), (rnd.nextFloat() - .5f) * .9f))) }
-            Log.i(TAG, "swing $sp"); guide?.saw(3) }
-        return Geo.mul(Geo.add(palm, j(r, HandJoint.Index.MIDDLE_INTERMEDIATE)), .5f) to up
+        if (al < .01f) { swing.step(false, 0f, 0f, 0f, dt); return null }
+        val up = Geo.mul(ax, 1f / al); val grip = Geo.mul(Geo.add(palm, j(r, HandJoint.Index.MIDDLE_INTERMEDIATE)), .5f); val tip = Geo.add(grip, Geo.mul(up, .22f))
+        if (swing.step(true, tip.x, tip.y, tip.z, dt) && time > 3f) { val v = Vector3(swing.outX, swing.outY, swing.outZ); val sp = Geo.len(v); val k = if (sp > 3.5f) 3.5f / sp else 1f
+            repeat(3) { toss(bouquet.top, Geo.add(Geo.mul(v, k * (.8f + .3f * rnd.nextFloat())), Vector3((rnd.nextFloat() - .5f) * .9f, .3f + .5f * rnd.nextFloat(), (rnd.nextFloat() - .5f) * .9f))) }
+            Log.i(TAG, "swing tip=%.2f m/s".format(sp)); guide?.saw(3) }
+        return grip to up
     }
 
     private fun debug() {
@@ -163,6 +170,7 @@ internal class RealityScene(private val ctx: Context, private val content: Spati
         }
         queueT -= dt; if (queueT <= 0f && queue.isNotEmpty()) { queueT = .12f; grow(queue.removeFirst(), false) }          // 一次撒三朵时错开长，避免卡顿
         air.tick(dt, time, head.pos, head.yaw, room.floorY)
+        joys.removeAll { !it.tick(dt, head.pos) }
         val it = clusters.iterator(); while (it.hasNext()) { val c = it.next(); c.tick(dt, time); if (c.gone) { root.removeChild(c.entity); c.entity.destroy(true); it.remove() } }
         if (gate == null && time > gateAt) openGate(room.corner(head.pos, head.yaw))
         gate?.let { g -> g.tick(dt, head.pos); SoundEngine.gardenTarget = .9f * Geo.smooth((3f - g.dist) / 2f)          // 越靠近漩涡，越听得见花园

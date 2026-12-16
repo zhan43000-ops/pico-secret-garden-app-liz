@@ -17,6 +17,7 @@ import kotlin.random.Random
  * 网页版 Web Audio 实时合成的原生移植（无外部音频文件），AudioTrack 立体声 22.05 kHz 流式输出。
  *  地铁：低频轰鸣（棕噪 + 低通）+ 车厢中频噪声 + 高频嘶声 + 轮轨"咔哒" + 隧道掠过声 + 报站（叮咚 + 打包录音）
  *  投影：风声（带通噪声）+ 鸟鸣 + 八音盒五声音阶琶音；双手锁定的"嘀"声与和弦
+ *  预先合成的循环（tools/build_ambience.py）：花园的钢琴和颂钵、白天列车的风声和亮音
  * 所有调用都可在任意线程，事件通过队列交给音频线程。
  */
 object SoundEngine {
@@ -36,6 +37,12 @@ object SoundEngine {
     /** 白天地铁的音乐 */
     @Volatile var dayTarget = 0f
     @Volatile private var dayLoop: ShortArray? = null
+    /** 花园里一点点钢琴 + 颂钵：跟着花园背景音的音量走，[calmMix] 是它相对背景音的比例；与 garden_loop 等长、同步播放（和弦对齐） */
+    @Volatile var calmMix = 0.6f
+    @Volatile private var calmLoop: ShortArray? = null
+    /** 白天列车的风声和亮音（只在白天列车里打开；第二章房间里白天音乐照常、没有风）：再乘白天音乐的音量；与 day_loop 等长、同步播放 */
+    @Volatile var airTarget = 0f
+    @Volatile private var airLoop: ShortArray? = null
     private fun loadLoop(ctx: Context, asset: String): ShortArray {
         val b = java.nio.ByteBuffer.wrap(ctx.assets.open(asset).use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         b.position(44); val s = ShortArray(b.remaining() / 2); b.asShortBuffer().get(s); return s
@@ -43,7 +50,7 @@ object SoundEngine {
     /** 回到白天地铁：后台读入音乐，读完即淡入 */
     fun enterDay(ctx: Context) {
         start(ctx); dayTarget = 0.9f
-        if (dayLoop == null) Thread({ runCatching { dayLoop = loadLoop(ctx, "audio/day_loop.wav"); Log.i(TAG, "day music ready") }.onFailure { Log.e(TAG, "day music failed", it) } }, "day-audio").start()
+        if (dayLoop == null) Thread({ runCatching { val a = loadLoop(ctx, "audio/day_air.wav"); airLoop = a; dayLoop = loadLoop(ctx, "audio/day_loop.wav"); Log.i(TAG, "day music ready") }.onFailure { Log.e(TAG, "day music failed", it) } }, "day-audio").start()
     }
     /** 限幅：小声原样通过，接近满幅时平滑压住，放大音乐也不会破音 */
     private fun soft(x: Float): Float { val a = abs(x); return if (a < 0.6f) x else { val y = 0.6f + 0.4f * kotlin.math.tanh((a - 0.6f) / 0.4f); if (x < 0f) -y else y } }
@@ -60,7 +67,8 @@ object SoundEngine {
         start(ctx); masterTarget = 0.9f; gardenTarget = gain; dayTarget = 0f
         if (gardenLoop == null) Thread({
             runCatching {
-                for (n in ctx.assets.list("audio/garden").orEmpty()) if (n != "garden_loop.wav") fx[n.removeSuffix(".wav")] = loadWav(ctx, "audio/garden/$n")
+                for (n in ctx.assets.list("audio/garden").orEmpty()) if (n.endsWith(".wav") && !n.endsWith("_loop.wav")) fx[n.removeSuffix(".wav")] = loadWav(ctx, "audio/garden/$n")
+                calmLoop = runCatching { loadLoop(ctx, "audio/garden/calm_loop.wav") }.onFailure { Log.e(TAG, "calm loop failed", it) }.getOrNull()
                 val s = loadLoop(ctx, "audio/garden/garden_loop.wav"); gardenLoop = s
                 Log.i(TAG, "garden audio ready: loop ${s.size / 2 / SR} s, ${fx.size} effects")
             }.onFailure { Log.e(TAG, "garden audio failed", it) }
@@ -256,7 +264,7 @@ object SoundEngine {
         var brown = 0f
         val rumbleLp = Biquad.lowpass(140f); val midBp = Biquad.bandpass(420f, 0.6f); val hiHp = Biquad.highpass(3200f)
         val windBp = Biquad.bandpass(900f, 0.5f)
-        var master = 0f; var train = 1f; var nature = 0f; var garden = 0f; var muf = 0f; var ml = 0f; var mr = 0f; var loopAt = 0; var dayAt = 0; var dayG = 0f; var lastLog = 0L
+        var master = 0f; var train = 1f; var nature = 0f; var garden = 0f; var muf = 0f; var ml = 0f; var mr = 0f; var loopAt = 0; var dayAt = 0; var dayG = 0f; var airG = 0f; var lastLog = 0L
         val smooth = 1f - exp(-1f / (SR * 0.6f))
         var lfoPh = 0.0
         try {
@@ -288,11 +296,13 @@ object SoundEngine {
                     gardenLoop?.let { g ->
                         garden += (gardenTarget - garden) * smooth * 0.35f         // 约 3 秒淡入
                         l += g[loopAt] / 32768f * garden; rr += g[loopAt + 1] / 32768f * garden
+                        calmLoop?.let { b -> if (loopAt + 1 < b.size) { val k = garden * calmMix; l += b[loopAt] / 32768f * k; rr += b[loopAt + 1] / 32768f * k } }
                         loopAt += 2; if (loopAt >= g.size) loopAt = 0
                     }
                     dayLoop?.let { g ->
                         dayG += (dayTarget - dayG) * smooth * 0.35f
                         l += g[dayAt] / 32768f * dayG; rr += g[dayAt + 1] / 32768f * dayG
+                        airLoop?.let { a -> airG += (airTarget - airG) * smooth * 0.35f; if (dayAt + 1 < a.size) { val k = dayG * airG; l += a[dayAt] / 32768f * k; rr += a[dayAt + 1] / 32768f * k } }
                         dayAt += 2; if (dayAt >= g.size) dayAt = 0
                     }
                     muf += (muffle - muf) * 0.0006f

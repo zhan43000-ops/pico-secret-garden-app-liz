@@ -649,6 +649,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         if (phase != Phase.EXIT && phase != Phase.DONE) {
             SoundEngine.trainTarget = (if (day) 0.45f else 1f) * (1f - 0.5f * holo.dim)
             if (day) SoundEngine.dayTarget = 0.9f
+            SoundEngine.airTarget = if (day) 0.7f else 0f          // 白天：窗外呼呼的风和亮音
             SoundEngine.natureTarget = if (day) 0.6f + 0.4f * holo.dim else holo.dim
             if ((day || holo.dim > 0.5f) && time > nextChirp) { SoundEngine.chirp(); nextChirp = time + 1.4f + Random.nextFloat() * 3f }
         }
