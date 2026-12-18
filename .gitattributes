@@ -12,3 +12,6 @@
 gradle/wrapper/gradle-wrapper.jar -filter -diff -merge binary
 *.sh text eol=lf
 *.npz  filter=lfs diff=lfs merge=lfs -text
+
+# design/ 里是设计原型网页和交接包，不打包进 APK；不计入 GitHub 语言统计
+design/** linguist-documentation
