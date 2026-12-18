@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>秘密花园 · 垃圾位置指引</title>
+<!--
+  花园七件垃圾的位置与实拍图。
+  地图图层来自 design/garden-map（terrain / spot / player，manifest.json 的点位）；
+  照片是 2026-12-18 在 PICO 模拟器上用调试文件 at 站到每件垃圾旁边截取的（photos/）。
+  重新出图：
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+      --window-size=1800,2280 --screenshot=docs/media/litter-guide.png design/litter-guide/index.html
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1800px; height: 2280px; background: linear-gradient(160deg, #3d5a50 0%, #22382f 55%, #1c2e27 100%);
+         font-family: "PingFang SC", "Hiragino Sans GB", sans-serif; color: #f4f0dc; }
+  header { padding: 56px 100px 0; }
+  h1 { font-family: "Songti SC", "STSong", serif; font-weight: 600; font-size: 60px; letter-spacing: 6px; color: #fbf6e2; }
+  .sub { margin-top: 14px; font-size: 26px; color: #cfd8bd; letter-spacing: 1px; }
+  .map { position: relative; width: 1596px; height: 1072px; margin: 36px auto 0; }
+  .map img.terrain { position: absolute; left: 0; top: 0; width: 1596px; height: 1072px; }
+  .map svg { position: absolute; left: 0; top: 0; }
+  .card-grid { display: grid; grid-template-columns: repeat(4, 405px); gap: 26px 20px; justify-content: center; margin-top: 40px; }
+  .card { background: rgba(14, 30, 24, .55); border: 2px solid #c9c79a; border-radius: 22px; overflow: hidden; }
+  .card img { display: block; width: 100%; height: 304px; object-fit: cover; }
+  .card .txt { padding: 14px 18px 18px; display: flex; gap: 14px; align-items: flex-start; }
+  .num { flex: none; width: 44px; height: 44px; border-radius: 50%; background: #ffd77a; border: 3px solid #23392f;
+         color: #23392f; font-weight: 700; font-size: 26px; display: flex; align-items: center; justify-content: center; }
+  .name { font-size: 27px; font-weight: 600; color: #fbf6e2; }
+  .where { margin-top: 6px; font-size: 21px; line-height: 1.45; color: #d6dcc4; }
+  .tips { grid-column: span 1; background: rgba(255, 215, 122, .12); border: 2px dashed #ffd77a; border-radius: 22px; padding: 26px 26px; }
+  .tips h2 { font-size: 28px; color: #ffd77a; margin-bottom: 14px; }
+  .tips li { font-size: 21px; line-height: 1.5; color: #f1ecd3; margin: 0 0 10px 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>花园里的七件垃圾 · 位置指引</h1>
+  <div class="sub">金色数字是推荐的拾取顺序；白色箭头是进入花园时站的位置，虚线是去水边的小路。</div>
+</header>
+
+<div class="map">
+  <img class="terrain" src="terrain.png">
+  <!-- 坐标都按地图原尺寸 1140 × 766 写，整体放大 1.4 倍 -->
+  <svg width="1596" height="1072" viewBox="0 0 1140 766">
+    <g id="lines" stroke="#ffd77a" stroke-width="2.4" stroke-linecap="round"></g>
+    <g id="spots"></g>
+    <image href="player.png" x="218" y="514" width="80" height="110"/>
+    <g id="badges"></g>
+  </svg>
+</div>
+
+<div class="card-grid" id="cards"></div>
+
+<script>
+// order: 推荐顺序；id: 代码里的 T 编号；spot: manifest.json 点位；badge: 数字牌放的位置（避开扎堆的点）
+const items = [
+  { order: 1, id: 2, name: "塑料瓶",   spot: [566.9, 419.9], badge: [478, 470], where: "沿小路走到水边的第一件，就在叶子船旁边的水里。" },
+  { order: 2, id: 4, name: "白色瓶盖", spot: [582.7, 401.8], badge: [468, 392], where: "塑料瓶后面的落叶堆上，和粉色瓶盖挨着。" },
+  { order: 3, id: 3, name: "粉色瓶盖", spot: [606.3, 371.4], badge: [712, 404], where: "白色瓶盖再往前一点，落叶堆边上。" },
+  { order: 4, id: 1, name: "塑料餐盒", spot: [629.1, 286.1], badge: [728, 296], where: "顺着水道继续往北，苔藓堆旁的浅水里。" },
+  { order: 5, id: 6, name: "塑料袋",   spot: [620.7, 201.9], badge: [516, 172], where: "水道北头，漂在水面上。" },
+  { order: 6, id: 7, name: "塑料袋",   spot: [965.1, 181.1], badge: [880, 116], where: "右上角的远处水面，游过去或坐叶子船过去。" },
+  { order: 7, id: 5, name: "塑料瓶",   spot: [730.7, 671.3], badge: [846, 700], where: "地图下方岸边的苔藓堆顶上，从水里朝岸边看得到。" },
+];
+const NS = "http://www.w3.org/2000/svg";
+const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+const lines = document.getElementById("lines"), spots = document.getElementById("spots"), badges = document.getElementById("badges");
+for (const it of items) {
+  const [sx, sy] = it.spot, [bx, by] = it.badge;
+  mk("line", { x1: sx, y1: sy, x2: bx, y2: by }, lines);
+  mk("image", { href: "spot.png", x: sx - 16, y: sy - 16, width: 32, height: 32 }, spots);
+  mk("circle", { cx: bx, cy: by, r: 22, fill: "#ffd77a", stroke: "#23392f", "stroke-width": 3 }, badges);
+  const t = mk("text", { x: bx, y: by + 9, "text-anchor": "middle", "font-size": 26, "font-weight": 700, fill: "#23392f",
+                         "font-family": "PingFang SC, sans-serif" }, badges);
+  t.textContent = it.order;
+}
+const cards = document.getElementById("cards");
+for (const it of items) {
+  cards.insertAdjacentHTML("beforeend", `
+    <div class="card">
+      <img src="photos/order${it.order}_T${it.id}.jpg">
+      <div class="txt"><div class="num">${it.order}</div>
+        <div><div class="name">${it.name}</div><div class="where">${it.where}</div></div></div>
+    </div>`);
+}
+cards.insertAdjacentHTML("beforeend", `
+  <div class="tips">
+    <h2>捡不起来时试试</h2>
+    <ul>
+      <li>走到垃圾跟前，它上方有一团暖色光晕。</li>
+      <li>伸出手，让手的射线对准垃圾，再捏一下。</li>
+      <li>或者把手直接伸到垃圾上方，离它不到一掌（约 35 cm）时捏一下。</li>
+      <li>瓶盖很小，射线要对准一点。</li>
+    </ul>
+  </div>`);
+</script>
+</body>
+</html>
