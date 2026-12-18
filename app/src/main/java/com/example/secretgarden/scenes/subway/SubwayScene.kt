@@ -556,7 +556,10 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             var k = (if (ceiling) 1.06f - 0.22f * d else 1.0f - 0.30f * d) + (rnd.nextFloat() - 0.5f) * 0.035f
             // 地板：沿车厢方向的接缝；天花板：灯板分格
             if (ceiling) { if (i % 96 < 2 || j % 128 < 2) k *= 0.90f } else if (j % 40 < 1) k *= 0.93f
-            val a = 1f - Geo.smooth((d - 0.72f) / 0.26f)
+            // 贴图第 0 行是 uv 的 v=1（身后），正前方在 v=+1 一侧。
+            // 只铺在全景覆盖的扇区里（正前方约 ±82°）：55° 起渐隐，侧面和身后仍是补边球面（12-18 头显：整圆铺满时侧后方是一大片灰盘 + 暗圈，像出了 bug）
+            val ang = Math.toDegrees(kotlin.math.atan2(u.toDouble(), v.toDouble())).toFloat().let { kotlin.math.abs(it) }
+            val a = (1f - Geo.smooth((d - 0.72f) / 0.26f)) * (1f - Geo.smooth((ang - 55f) / 25f))
             px[j * n + i] = android.graphics.Color.argb((a * 255).toInt().coerceIn(0, 255), (r0 * k).toInt().coerceIn(0, 255), (g0 * k).toInt().coerceIn(0, 255), (b0 * k).toInt().coerceIn(0, 255))
         }
         return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
@@ -574,6 +577,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             pos += Vector3(eye.x + x, y, eye.z + z); uv += Vector2(0.5f + x / (2f * R), 0.5f + z / (2f * R)) }
         for (ri in 0 until radii.size - 1) for (i in 0 until seg) {
             val mid = abs((i + 0.5f) / seg * 360f - 180f)          // 与正前方的夹角
+            if (mid > 82f) continue                                  // 全景之外不铺
             if (skipWindows && radii[ri] >= 1.5f && mid < 75f) continue
             val a = ri * (seg + 1) + i; val b = a + seg + 1
             idx += listOf(a, b, a + 1, a + 1, b, b + 1)
