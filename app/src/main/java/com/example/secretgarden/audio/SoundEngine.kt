@@ -188,10 +188,19 @@ object SoundEngine {
         if (running) return
         running = true
         masterTarget = 0.9f
+        ensureVolume(ctx)
         thread = Thread({ loop() }, "SoundEngine").apply { priority = Thread.MAX_PRIORITY; start() }
         announcePcm = runCatching { loadWav(ctx, "audio/announce_zh.wav") }.onFailure { Log.e(TAG, "announce clip failed", it) }.getOrNull()
         Log.i(TAG, "started")
     }
+
+    /** 启动时把媒体音量调到至少 11/15（头显调试时确认合适的音量）；用户已经调得更大就不动 */
+    private fun ensureVolume(ctx: Context) = runCatching {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java) ?: return@runCatching
+        val s = android.media.AudioManager.STREAM_MUSIC; val max = am.getStreamMaxVolume(s); val want = Math.round(max * 11f / 15f); val cur = am.getStreamVolume(s)
+        if (cur < want) am.setStreamVolume(s, want, 0)
+        Log.i(TAG, "media volume $cur -> ${maxOf(cur, want)} / $max")
+    }.onFailure { Log.e(TAG, "set volume failed", it) }
 
     fun stop() {
         running = false

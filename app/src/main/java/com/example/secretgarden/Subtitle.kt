@@ -32,14 +32,18 @@ internal class Subtitle(private val content: SpatialViewContent, private val lin
         private const val PW = 1600; private const val PH = 116; private const val GAP = 0.052f
         const val STEP = 0.9f; const val IN = 0.7f; const val OUT = 0.9f
         /** 剧情一｜抵达码头 */
-        val DOCK = listOf("欢迎来到码头。", "你可以乘着叶子船，渡过眼前的小溪，", "也可以纵身跃入水中，游向对岸。")
+        val DOCK = listOf("欢迎来到码头。", "花园里散落着人们留下的垃圾，", "走近它，捏一下就能拾起，让它重新开出花来。", "你可以乘着叶子船，渡过眼前的小溪，", "也可以纵身跃入水中，游向对岸。")
         /** 剧情二｜完成拾取 */
         val ALL_PICKED = listOf("谢谢你，拾起了秘密花园里所有的垃圾。", "列车即将到站，", "你想回到列车上了吗？")
         /** 剧情三｜发现通道 */
         val PASSAGE = listOf("咦，你似乎发现了一条熟悉的通道。", "穿过这里，就能再次回到秘密花园。")
 
         /** 一行字：米白色宋体，四周一圈柔和的暗影，亮背景上也读得清 */
-        fun line(s: String): Bitmap = Bitmap.createBitmap(PW, PH, Bitmap.Config.ARGB_8888).also { b ->
+        private val lineCache = HashMap<String, Bitmap>()
+        /** 地铁阶段提前画好剧情字幕并建好贴图，花园里弹字幕时不再新建 */
+        fun prewarm() { for (s in DOCK + ALL_PICKED + PASSAGE) Geo.share(line(s)) }
+        fun line(s: String): Bitmap = synchronized(lineCache) { lineCache.getOrPut(s) { draw(s) } }
+        private fun draw(s: String): Bitmap = Bitmap.createBitmap(PW, PH, Bitmap.Config.ARGB_8888).also { b ->
             val c = Canvas(b)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textSize = 62f; textAlign = Paint.Align.CENTER; letterSpacing = .06f }
             p.color = Color.argb(0, 0, 0, 0); p.setShadowLayer(22f, 0f, 0f, Color.argb(170, 4, 18, 14)); repeat(2) { c.drawText(s, PW / 2f, 80f, p) }

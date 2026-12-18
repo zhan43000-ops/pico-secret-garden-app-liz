@@ -73,8 +73,8 @@ class Swim(private val content: SpatialViewContent, root: Entity) {
     /** 一次划水的推力（方向为单位向量，[k] 负数为向后） */
     fun stroke(dx: Float, dy: Float, k: Float, side: Int) {
         if (!surfaced || climb >= 0f) return
-        vx += dx * 0.42f * k; vy += dy * 0.42f * k
-        val s = hypot(vx, vy); if (s > 1.15f) { vx *= 1.15f / s; vy *= 1.15f / s }
+        vx += dx * 0.65f * k; vy += dy * 0.65f * k          // 真机上划水推力偏弱：0.42 → 0.65，最高速 1.15 → 1.5 m/s
+        val s = hypot(vx, vy); if (s > 1.5f) { vx *= 1.5f / s; vy *= 1.5f / s }
         surge = 1f
         SoundEngine.play("stroke", 0.9f, side * -0.5f)
         // 划水那一侧的手边溅起小水花和波纹

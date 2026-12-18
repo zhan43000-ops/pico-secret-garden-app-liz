@@ -39,7 +39,9 @@ object Interact {
     /** 用户在花园里的水平位置（来自 tickGlow），花开时朝向这里 */
     private var userX = 0f; private var userZ = 0f; private var lastT = -1f
     /** 调试：文件 "bloomspeed" = 倍速（例如 0.2 慢放，方便截图看生长过程） */
-    private var bloomSpeed = 1f
+    /** 12-18 头显反馈：捡起到开花等太久（原来 3.5 秒才开、5.3 秒长好）。整段开花动画加快 1.7 倍：约 2 秒开花、3.1 秒长好 */
+    private const val BLOOM_SPEED = 1.7f
+    private var bloomSpeed = BLOOM_SPEED
     /** 全部垃圾捡完、最后一朵花长好后回调一次 */
     var onAllPicked: (() -> Unit)? = null
     /** 从第二章的漩涡回来：垃圾已经捡过，花直接开着 */
@@ -99,7 +101,7 @@ object Interact {
             }
             Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
             val ext = ctx.getExternalFilesDir(null)
-            bloomSpeed = runCatching { java.io.File(ext, "bloomspeed").readText().trim().toFloat() }.getOrNull()?.coerceIn(0.05f, 4f) ?: 1f
+            bloomSpeed = runCatching { java.io.File(ext, "bloomspeed").readText().trim().toFloat() }.getOrNull()?.coerceIn(0.05f, 4f) ?: BLOOM_SPEED
             while (true) {        // debug hook: simulated tap
                 delay(500)
                 val f = java.io.File(ext, "pick")
@@ -150,7 +152,7 @@ object Interact {
         it.collider.components.remove(HoverEffectComponent::class.java)
         it.collider.components.remove(InteractableComponent::class.java)
         Log.i(TAG, "PICK T${it.id} by $how (order ${it.order}); picked=${items.count { x -> x.picked }}/${items.size} next=${next()}")
-        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, BloomTime.BLOOM - 0.1f) }     // 拨开枝叶 → 拾起 → 花瓣打开时
+        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, BloomTime.BLOOM / bloomSpeed - 0.1f) }     // 拨开枝叶 → 拾起 → 花瓣打开时
         it.bloom?.start(grown = false)
         scope.launch {
             // trash shrinks away (0.4 s); splats cannot be scaled through the root, so they are just hidden

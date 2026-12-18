@@ -25,6 +25,9 @@ import kotlin.math.sin
  *  - 三行文字的短提示（水边、上船、游泳、拾起进度）。
  * 手碰到或从上面扫过，就朝手扫的方向滑走消失；对着它捏一下也会消失；没人理会时到 [maxSecs] 自己淡出。
  */
+/** 章节牌（及其下方手势演示）相对最初 0.62 m 的推远倍数；尺寸同比放大，视角大小不变 */
+internal const val CARD_FAR = 1.22f
+
 class WalkHint(head: Vector3, yaw: Float, private val lines: List<String>, private val maxSecs: Float = 8f) {
     companion object {
         const val NAME = "walk_hint"
@@ -38,11 +41,13 @@ class WalkHint(head: Vector3, yaw: Float, private val lines: List<String>, priva
         lines[0].startsWith("第一章") -> cardAsset("hints/chapter1.png")
         lines[0].startsWith("第二章") -> cardAsset("hints/chapter2.png")
         else -> null }
-    private val wm = if (card != null) 0.50f else if (welcome) 0.44f else 0.40f; private val dist = if (welcome) 0.62f else 0.66f
+    // 12-18 头显反馈"章节引导离人太近"：章节牌从 0.62 m 推到 0.76 m，尺寸按同一比例放大，看起来字一样大、只是更远（手势演示 GestureGuide 同步）
+    private val far = if (welcome) CARD_FAR else 1f
+    private val wm = (if (card != null) 0.50f else if (welcome) 0.44f else 0.40f) * far; private val dist = if (welcome) 0.62f * far else 0.66f
     private val mat = Geo.textured(card ?: if (welcome) welcomeBitmap() else shortBitmap(), BlendingMode.TRANSPARENT).apply { setOpacity(0f); setDepthTest(false) }
     private val hm = if (card != null) wm * card.height / card.width else wm * (if (welcome) 900f else 360f) / 1440f
     private val rot = Quat(Vector3(0f, 1f, 0f), yaw)
-    private val base = Vector3(head.x - sin(yaw) * dist, head.y + (if (card != null) 0.065f else if (welcome) 0.03f else -0.03f), head.z - cos(yaw) * dist)
+    private val base = Vector3(head.x - sin(yaw) * dist, head.y + (if (card != null) 0.065f else if (welcome) 0.03f else -0.03f) * far, head.z - cos(yaw) * dist)
     private val right = Vector3(cos(yaw), 0f, -sin(yaw))
     val entity = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), wm, hm), mat).also {
         it.setName(NAME); Geo.pose(it, base, rot)

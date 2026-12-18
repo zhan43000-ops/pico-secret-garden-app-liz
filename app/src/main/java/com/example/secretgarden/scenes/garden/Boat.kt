@@ -24,9 +24,9 @@ import kotlin.math.hypot
 object Boat {
     private const val TAG = "GardenBoat"
     const val BOAT_SPEED = 1.8f          // m/s (walking is 0.6 m/s)
-    const val EYE_ON_BOAT = 0.85f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
-    /** seat: 0.55 m from the mast towards the bow (the sail y 5.66-6.25 stays behind the rider) */
-    private const val SEAT = 0.55f
+    const val EYE_ON_BOAT = 0.97f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m, raised so more of the bow is in view)
+    /** seat: 0.35 m from the mast towards the bow (moved back from 0.55 so more of the bow shows; the sail stays behind the rider) */
+    private const val SEAT = 0.35f
     private const val BOARD_DIST = 4f
     private const val LEAVE_DIST = 1.8f
 
@@ -51,7 +51,8 @@ object Boat {
     /** 离开花园：回到初始状态，下次进来重新 attach */
     fun reset() { boat = null; collider = null; nearIcon = null; farIcon = null; riding = false; yaw = 0f; x = 12.65f; y = 5.90f }
 
-    fun isTarget(e: Entity?): Boolean = e != null && (e == collider || e == nearIcon?.entity)
+    /** 坐在船上时不再响应点船：低头看船头、划水时的捏合常会射中船身，以前会误下船、掉进水里。下船改为划向岸边（船头顶岸继续划约 1.5 秒）或手柄 A / X */
+    fun isTarget(e: Entity?): Boolean = !riding && e != null && (e == collider || e == nearIcon?.entity)
 
     /** call after scene_visible.usdz was added to [root] */
     fun attach(scene: Entity, root: Entity) {

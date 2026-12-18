@@ -193,15 +193,12 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
              fun headYawNow(): Float? = runCatching {
                  val q = hmd?.latestData?.hmdPose?.rotation ?: return@runCatching null
                  if (q.w == 1f && q.x == 0f && q.y == 0f && q.z == 0f) return@runCatching null
-@@ -183,27 +229,133 @@
+@@ -183,27 +229,129 @@
              var turnLatch = false; var lastStickRead = 0L; var dbgStick: FloatArray? = null
              fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
              if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
 -            var zEye = pos[2]; var lastBoatDbg = 0L
 +            val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
-+            // 地图：摊开手掌浮现，握拳收起，另一只手捏住拖到右上角（GardenMap.kt）
-+            val map = runCatching { GardenMap(ctx).also { content.addEntity(it.entity) } }.onFailure { Log.e(TAG, "map", it) }.getOrNull(); var mapForce: String? = null
-+            cleanups += { map?.let { runCatching { content.removeEntity(it.entity) } } }
 +            var hint: WalkHint? = if (at == null && !Interact.revisit) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.WELCOME, 30f).also { content.addEntity(it.entity) } else null      // 从漩涡回来不再弹"又回到了秘密花园"卡片
 +            cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
 +            // 剧情字幕（Subtitle.kt）：取代码头、游泳、坐船的卡片提示
@@ -213,9 +210,9 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
 +            var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
 +            /** 原地转身（左为正，弧度）；坐船时船头一起转 */
 +            fun rotate(a: Float) { val g = atan2(-tan[0], tan[1]) + a; tan = floatArrayOf(-sin(g), cos(g)); if (Boat.riding) Boat.turnTo(tan).let { pos = floatArrayOf(it[0], it[1], it[2]) } }
-+            var dbgPaddle: FloatArray? = null; var dockShown = false; var strokesSeen = 0; var dbgStrokeT = 0f
++            var dbgPaddle: FloatArray? = null; var dockShown = false; var spawn: FloatArray? = null; var strokesSeen = 0; var dbgStrokeT = 0f
 +            val swim = Swim(content, root); cleanups += { swim.dispose() }; var edge = 0L; var edgePrev = 0L; var walked = 0f; var foot = 1f; var lastRustle = 0L
-+            // 拾起后不再弹"开出了一朵花　已拾起 k / n"提示牌，进度看手上的地图（GardenMap）
++            // 拾起后不再弹"开出了一朵花　已拾起 k / n"提示牌（掌心地图已在 12-18 删除）
 +            fun startSwim(dx: Float, dy: Float) { swim.dive(pos[0], pos[1], pos[2] + eye, dx, dy) }
 +            /** 自由移动：到边界时贴着边滑动，不会卡死；走到水边继续往前就跳下去游泳；坐船只在水面上走，遇岸贴着岸滑 */
 +            fun go(dx: Float, dy: Float, now: Long) {
@@ -262,8 +259,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
                      if (now - lastStickRead > 500) { lastStickRead = now
 -                        dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray() }
 +                        dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray()
-+                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray()
-+                        mapForce = dbg("map") }
++                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray() }
                      val sx = dbgStick?.get(0) ?: lx; val sy = dbgStick?.get(1) ?: ly; val tr = dbgStick?.get(2) ?: rx
                      var moved = false
 +                    if (swim.active) {
@@ -275,7 +271,10 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
 +                    } else swim.idle(dt)
 +                    Boat.tickIcons(root, dt, pos[0], pos[1]); Interact.tickGlow(android.os.SystemClock.uptimeMillis() % 1000000 / 1000f, pos[0], pos[1])
 +                    // 码头尽头 / 小船旁边：提示可以坐船或游泳，离开 4 米后再来会重新提示
-+                    if (!swim.active && !Boat.riding) {
++                    // 出生点离码头尽头只有约 1.4 米：以前一进花园就和欢迎卡片同时弹出、走到船边时早已消失。
++                    // 现在等欢迎卡片收起、并且离出生点走开 1 米以上才判断
++                    val sp = spawn ?: pos.copyOf().also { spawn = it }
++                    if (!swim.active && !Boat.riding && hint == null && hypot(pos[0] - sp[0], pos[1] - sp[1]) > 1f) {
 +                        val de = tour.last(); val dd = minOf(hypot(pos[0] - de[0], pos[1] - de[1]), hypot(pos[0] - Boat.x, pos[1] - Boat.y) - 0.6f)
 +                        if (!dockShown && dd < 1.5f) { dockShown = true; story?.remove(); story = com.example.secretgarden.Subtitle(content, com.example.secretgarden.Subtitle.DOCK); Log.i(TAG, "story: dock") } else if (dockShown && dd > 4f) dockShown = false
 +                    }
@@ -302,14 +301,11 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
 +                            val g = atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off)
 +                            if (!swim.active) { val v = (if (Boat.riding) paddleBoatSpeed else paddleSpeed) * pw * dt; go(-sin(g) * v, cos(g) * v, now); moved = true }
 +                            else if (stroke) swim.stroke(-sin(g), cos(g), if (pw > 0f) 0.55f + 0.45f * pw else -0.45f, hands.core.strokeSide)
-+                        } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
++                        } else if (stroke && swim.active) { val g = atan2(-tan[0], tan[1]); swim.stroke(-sin(g), cos(g), 0.55f, hands.core.strokeSide) }     // 手势没认成"前进/后退"时，划一下也往前游（以前只有水声）
 +                        if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
 +                        hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
 +                        palmUp = hands.palmUp; wave = hands.wave
 +                        story?.let { st -> if (!st.tick(dt, hp, yawNow)) story = null }
-+                        map?.let { m -> var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
-+                            m.tick(dt, hands.pose, hp, hmd.latestData?.hmdPose?.rotation, Interact.pickedIds(), pos[0], pos[1], atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off),
-+                                com.example.secretgarden.ReturnPopup.showing, mapForce) }
 +                        if (hideHint) { hideHint = false; hint?.let { content.removeEntity(it.entity) }; hint = null }
 +                        hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, hands.touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
 +                    }
@@ -333,7 +329,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/BlockLoade
                      if (abs(tr) > 0.7f && !turnLatch) {        // snap turn 30 deg (right = clockwise seen from above)
                          turnLatch = true
                          val a = Math.toRadians(if (tr > 0) -30.0 else 30.0); val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
-@@ -219,16 +371,7 @@
+@@ -219,16 +367,7 @@
                          val fx = -sin(g); val fy = cos(g)
                          val v = (if (Boat.riding) Boat.BOAT_SPEED else WALK_SPEED) * dt * minOf(1f, mag)
                          // forward (fx,fy) * stick y + right (fy,-fx) * stick x, normalised
@@ -359,10 +355,12 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Boat.kt b/
      private const val TAG = "GardenBoat"
      const val BOAT_SPEED = 1.8f          // m/s (walking is 0.6 m/s)
 -    const val EYE_ON_BOAT = 1.08f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
-+    const val EYE_ON_BOAT = 0.85f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m)
-     /** seat: 0.55 m from the mast towards the bow (the sail y 5.66-6.25 stays behind the rider) */
-     private const val SEAT = 0.55f
+-    /** seat: 0.55 m from the mast towards the bow (the sail y 5.66-6.25 stays behind the rider) */
+-    private const val SEAT = 0.55f
 -    private const val BOARD_DIST = 2.5f
++    const val EYE_ON_BOAT = 0.97f        // Blender z of the eye when seated (boat floor ~0.33 m + 0.75 m, raised so more of the bow is in view)
++    /** seat: 0.35 m from the mast towards the bow (moved back from 0.55 so more of the bow shows; the sail stays behind the rider) */
++    private const val SEAT = 0.35f
 +    private const val BOARD_DIST = 4f
      private const val LEAVE_DIST = 1.8f
  
@@ -380,7 +378,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Boat.kt b/
      private var q0: Quat = Quat.identity()
      /** boat centre = mast (Blender x, y); yaw (rad, CCW about Blender z): the bow points along (sin(-yaw)... ) i.e.
       *  bow direction = (-sin(yaw + PI), cos(yaw + PI)); at yaw 0 the bow is -y (south end, the mooring is north) */
-@@ -39,8 +48,11 @@
+@@ -39,8 +48,12 @@
      var riding = false; private set
      val ready get() = boat != null
  
@@ -388,12 +386,13 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Boat.kt b/
 +    /** 离开花园：回到初始状态，下次进来重新 attach */
 +    fun reset() { boat = null; collider = null; nearIcon = null; farIcon = null; riding = false; yaw = 0f; x = 12.65f; y = 5.90f }
  
-+    fun isTarget(e: Entity?): Boolean = e != null && (e == collider || e == nearIcon?.entity)
++    /** 坐在船上时不再响应点船：低头看船头、划水时的捏合常会射中船身，以前会误下船、掉进水里。下船改为划向岸边（船头顶岸继续划约 1.5 秒）或手柄 A / X */
++    fun isTarget(e: Entity?): Boolean = !riding && e != null && (e == collider || e == nearIcon?.entity)
 +
      /** call after scene_visible.usdz was added to [root] */
      fun attach(scene: Entity, root: Entity) {
          val names = listOf("LB_Leaf_boat_0", "LB Leaf boat 0", "LB_Leaf_boat_0_mesh")
-@@ -72,7 +84,7 @@
+@@ -72,7 +85,7 @@
      private fun bow(): FloatArray = floatArrayOf(kotlin.math.sin(yaw), -kotlin.math.cos(yaw))
      private fun yawFor(tan: FloatArray): Float { val l = hypot(tan[0], tan[1]).coerceAtLeast(1e-4f); return atan2(tan[0] / l, -tan[1] / l) }
      /** rider pose: x, y, ground z (eye = z + 0.9), heading x, y */
@@ -402,7 +401,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Boat.kt b/
  
      /** board: the boat keeps its heading, the rider sits facing the bow. Null if too far */
      fun board(px: Float, py: Float): FloatArray? {
-@@ -91,13 +103,16 @@
+@@ -91,13 +104,16 @@
          return s
      }
  
@@ -434,7 +433,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
  import com.pico.spatial.core.ecs.CollisionComponent
  import com.pico.spatial.core.ecs.Entity
  import com.pico.spatial.core.ecs.HoverEffectComponent
-@@ -22,31 +23,52 @@
+@@ -22,31 +23,54 @@
   * 12-10 trash -> flower. assets/interact.json (work/interact/export_interact.py): 7 items, each with
   *  - an invisible tap target (box collider, garden Y-up coords, child of the garden root),
   *  - the trash (usdz mesh child of root, or a small SPZ placed like the blocks: splats ignore parents),
@@ -458,7 +457,9 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
 +    /** 用户在花园里的水平位置（来自 tickGlow），花开时朝向这里 */
 +    private var userX = 0f; private var userZ = 0f; private var lastT = -1f
 +    /** 调试：文件 "bloomspeed" = 倍速（例如 0.2 慢放，方便截图看生长过程） */
-+    private var bloomSpeed = 1f
++    /** 12-18 头显反馈：捡起到开花等太久（原来 3.5 秒才开、5.3 秒长好）。整段开花动画加快 1.7 倍：约 2 秒开花、3.1 秒长好 */
++    private const val BLOOM_SPEED = 1.7f
++    private var bloomSpeed = BLOOM_SPEED
 +    /** 全部垃圾捡完、最后一朵花长好后回调一次 */
 +    var onAllPicked: (() -> Unit)? = null
 +    /** 从第二章的漩涡回来：垃圾已经捡过，花直接开着 */
@@ -494,7 +495,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
              for (i in 0 until arr.length()) {
                  val o = arr.getJSONObject(i)
                  val id = o.getInt("id")
-@@ -61,29 +83,54 @@
+@@ -61,29 +85,54 @@
                  root.addChild(col)
  
                  val isSplat = o.getString("trash_kind") == "spz"
@@ -522,7 +523,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
              }
              Log.i(TAG, "ready: ${items.size} trash in ${SystemClock.elapsedRealtime() - t0} ms; next=${next()}")
              val ext = ctx.getExternalFilesDir(null)
-+            bloomSpeed = runCatching { java.io.File(ext, "bloomspeed").readText().trim().toFloat() }.getOrNull()?.coerceIn(0.05f, 4f) ?: 1f
++            bloomSpeed = runCatching { java.io.File(ext, "bloomspeed").readText().trim().toFloat() }.getOrNull()?.coerceIn(0.05f, 4f) ?: BLOOM_SPEED
              while (true) {        // debug hook: simulated tap
                  delay(500)
                  val f = java.io.File(ext, "pick")
@@ -558,7 +559,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
      private fun next(): String = items.filter { !it.picked }.minByOrNull { it.order }?.let { "T${it.id}" } ?: "none (all picked)"
  
      fun onTap(e: Entity?) {
-@@ -91,34 +138,45 @@
+@@ -91,34 +140,45 @@
          pick(it, "tap")
      }
  
@@ -574,7 +575,7 @@ diff --git a/app/src/main/java/com/example/secretgarden/scenes/garden/Interact.k
          it.collider.components.remove(HoverEffectComponent::class.java)
          it.collider.components.remove(InteractableComponent::class.java)
          Log.i(TAG, "PICK T${it.id} by $how (order ${it.order}); picked=${items.count { x -> x.picked }}/${items.size} next=${next()}")
-+        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, BloomTime.BLOOM - 0.1f) }     // 拨开枝叶 → 拾起 → 花瓣打开时
++        com.example.secretgarden.audio.SoundEngine.apply { play("rustle", 0.9f); play("pickup", 0.7f, 0f, 0.15f); play("bloom", 0.9f, 0f, BloomTime.BLOOM / bloomSpeed - 0.1f) }     // 拨开枝叶 → 拾起 → 花瓣打开时
 +        it.bloom?.start(grown = false)
          scope.launch {
              // trash shrinks away (0.4 s); splats cannot be scaled through the root, so they are just hidden

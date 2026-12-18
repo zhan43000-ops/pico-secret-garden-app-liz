@@ -27,6 +27,11 @@ class PaddleCoreTest {
     @Test fun backward() = run(stroke(1f, .07f, 0f, .85f), stroke(1f, .07f, PI.toFloat(), .85f)).mostly("back")
     @Test fun leftTurn() { run(stroke(1f, .07f, 0f, -.2f), rest).mostly("left"); run(stroke(1f, .07f, 0f, -.2f), gone).mostly("left") }
     @Test fun rightTurn() { run(rest, stroke(1f, .07f, 0f, -.2f)).mostly("right"); run(gone, stroke(1f, .07f, 0f, -.2f)).mostly("right") }
+    /** 双手向前推出、掌心朝前、停住：后退；手收回到身前就停 */
+    @Test fun pushHoldBack() { val push: (Float) -> PaddleCore.Sample? = { t -> PaddleCore.Sample(.48f + .002f * sin(t * 30), -.25f, .8f) }; run(push, push).mostly("back", .85f) }
+    @Test fun pushReleaseStops() { val p: (Float) -> PaddleCore.Sample? = { t -> if (t < 2f) PaddleCore.Sample(.48f, -.25f, .8f) else PaddleCore.Sample(.25f, -.4f, .8f) }; run(p, p).mostly("idle", .95f) }
+    /** 后退划水时一只手掌心只翻到 0.3：也要能后退 */
+    @Test fun backwardOneHandLessOut() = run(stroke(1f, .07f, 0f, .7f), stroke(1f, .07f, PI.toFloat(), .3f)).mostly("back")
     @Test fun still() = run(rest, rest).mostly("idle", .99f)
     @Test fun reachOnce() = run(rest, { t -> PaddleCore.Sample(.3f + .2f * (t - 2).coerceIn(0f, 1f) - .2f * (t - 3.5f).coerceIn(0f, 1f), -.35f, 0f) }).mostly("idle", .99f)
     /** 双手划时一只手每秒丢 0.3 秒：不该变成转弯 */

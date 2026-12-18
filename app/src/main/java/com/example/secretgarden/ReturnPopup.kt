@@ -51,6 +51,13 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
     companion object {
         /** 弹窗正在显示（地图这时不随手掌弹出，避免和"摆摆手 · 再逛逛"冲突） */
         @Volatile var showing = false
+        private val cache = HashMap<Boolean, Bitmap>()
+        /** 弹窗画面（缓存，贴图也只建一次）；[prewarm] 在地铁阶段提前建好，捡完垃圾弹窗时不再新建贴图卡住主线程 */
+        fun panel(toRoom: Boolean): Bitmap = synchronized(cache) { cache.getOrPut(toRoom) { popup(toRoom) } }
+        val ringBmp: Bitmap by lazy { Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).also { b -> val c = Canvas(b)
+            c.drawCircle(128f, 128f, 124f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FFFFFF })
+            c.drawCircle(128f, 128f, 120f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; style = Paint.Style.STROKE; strokeWidth = 5f }) } }
+        fun prewarm() { Geo.share(panel(false)); Geo.share(panel(true)); Geo.share(ringBmp) }
         private val RET get() = RectF(220f, 10f, 620f, 410f)
         private val STAY get() = RectF(720f, 64f, 1028f, 372f)
         /** 弹窗画面：只有两个圆形图标（原来上面的文字卡片去掉了，花园里改成剧情字幕 [Subtitle.ALL_PICKED]） */
@@ -69,9 +76,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
     private var t = 0f; private var placed = false; private var chosen = false
     private var yaw = 0f; private var pos = Vector3(0f, 1.4f, 0f); private var following = false
 
-    private val ringMat = Geo.textured(Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).also { b -> val c = Canvas(b)
-        c.drawCircle(128f, 128f, 124f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x59FFFFFF })
-        c.drawCircle(128f, 128f, 120f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; style = Paint.Style.STROKE; strokeWidth = 5f }) }, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
+    private val ringMat = Geo.textured(ringBmp, BlendingMode.TRANSPARENT).apply { setOpacity(0f) }
     private val ring = ModelEntity(Geo.rect(Vector3(0f, 0f, 0f), 232f * STAY_S * WM / W, 232f * STAY_S * WM / W), ringMat)
     private var wait = true       // 弹窗出现前就在摆的不算，先停下再摆
     private var shown = 0f
@@ -100,7 +105,7 @@ internal class ReturnPopup(private val content: SpatialViewContent, private val 
         root.addChild(e)
     }
 
-    private fun draw(): Bitmap = popup(toRoom)
+    private fun draw(): Bitmap = panel(toRoom)
 
     fun tick(dt0: Float) {
         val dt = dt0.coerceIn(0f, 0.05f)

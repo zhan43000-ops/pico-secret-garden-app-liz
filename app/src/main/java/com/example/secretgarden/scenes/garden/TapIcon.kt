@@ -40,7 +40,10 @@ class TapIcon(root: Entity, label: String, icon: Glass.Icon, private val size: F
 
     companion object {
         const val N = 384
-        fun bitmap(label: String, icon: Glass.Icon): Bitmap = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888).also { draw(Canvas(it), label, icon) }
+        private val cache = HashMap<Pair<String, Glass.Icon>, Bitmap>()
+        fun bitmap(label: String, icon: Glass.Icon): Bitmap = synchronized(cache) { cache.getOrPut(label to icon) { Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888).also { draw(Canvas(it), label, icon) } } }
+        /** 地铁阶段提前建好小船图标的贴图 */
+        fun prewarm() { Geo.share(bitmap("捏一下 · 上船", Glass.Icon.BOAT)); Geo.share(bitmap("走近后可上船", Glass.Icon.BOAT)) }
 
         /** 画一个 [N]×[N] 的图标（左上角在画布原点）；弹窗里的按钮也用它，保证样式一致 */
         fun draw(c: Canvas, label: String, icon: Glass.Icon) {

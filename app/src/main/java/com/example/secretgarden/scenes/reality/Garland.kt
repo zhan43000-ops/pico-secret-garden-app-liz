@@ -294,6 +294,8 @@ internal class RoomBouquet(private val pool: ExecutorService) {
     private val buf: VertBuf; private val mesh: DynMesh
     val entity get() = mesh.entity
     private var grip: Vector3? = null; private var up = Vector3(0f, 1f, 0f); private var t = 0f; private var lost = 9f
+    /** 最近一次看到右手时，握点相对头的位置（头的水平朝向坐标系）；手短暂丢失时花束留在这里，不会飘远 */
+    private var rel: Vector3? = null
     @Volatile private var busy = false; @Volatile private var ready = false
     /** 花束顶端，撒花从这里出去 */
     val top get() = Geo.add(grip ?: Vector3(0f, 1f, 0f), Geo.mul(up, .22f))
@@ -321,8 +323,14 @@ internal class RoomBouquet(private val pool: ExecutorService) {
     fun tick(dt: Float, time: Float, hand: Pair<Vector3, Vector3>?, head: Vector3, yaw: Float) {
         t += dt; if (hand != null) lost = 0f else lost += dt
         val c = cos(yaw); val s = sin(yaw)
-        val goal = hand ?: if (lost < .5f) (grip!! to up) else (Vector3(head.x + c * .24f - s * .48f, head.y - .36f + .004f * sin(time), head.z - s * .24f - c * .48f) to unit(Vector3(c * .12f, 1f, -s * .12f)))
-        val k = (dt * (if (hand != null) 18f else 3f)).coerceAtMost(1f); val g = grip?.let { Geo.add(it, Geo.mul(Geo.sub(goal.first, it), k)) } ?: goal.first; grip = g
+        // 12-18 头显反馈"花束离人太远、不像握在手上"：手丢失 0.5 秒就飘到身前 0.48 米处，而握拳时右手常短暂丢失。
+        // 现在 2 秒内留在手最后的位置（跟着头转），之后才回到身前偏右、更贴身的位置；看得到手时几乎不滞后地贴住
+        if (hand != null) { val d = Geo.sub(hand.first, head); rel = Vector3(c * d.x - s * d.z, d.y, s * d.x + c * d.z) }
+        val keep = rel?.takeIf { lost < 2f }
+        val goal = hand ?: if (keep != null) (Vector3(head.x + c * keep.x + s * keep.z, head.y + keep.y, head.z - s * keep.x + c * keep.z) to up)
+            else (Vector3(head.x + c * .20f - s * .34f, head.y - .40f + .004f * sin(time), head.z - s * .20f - c * .34f) to unit(Vector3(c * .12f, 1f, -s * .12f)))
+        val far = grip?.let { Geo.len(Geo.sub(goal.first, it)) } ?: 9f
+        val k = (dt * (if (hand != null) 30f + 1500f * far else 3f)).coerceAtMost(1f); val g = grip?.let { Geo.add(it, Geo.mul(Geo.sub(goal.first, it), k)) } ?: goal.first; grip = g
         up = unit(Geo.add(up, Geo.mul(Geo.sub(goal.second, up), k * .7f)))
         if (ready) { mesh.commit(); ready = false }
         if (busy) return

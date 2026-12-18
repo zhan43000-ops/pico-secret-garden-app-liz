@@ -76,8 +76,9 @@ class GestureGuide(head: Vector3, yaw: Float, private val steps: List<Int>) {
 
     init {
         // 章节牌在视线前 0.62 m、高 0.228 m、中心比眼睛高 6.5 cm；手势格（画布 Y=100 处）在牌下沿再往下 2.5 cm
-        val dist = .62f; val base = Vector3(head.x - sin(yaw) * dist, head.y - .118f, head.z - cos(yaw) * dist)
-        Geo.pose(entity, base, rot); entity.addChild(cell)
+        // 12-18 起章节牌整体推远 CARD_FAR 倍（字的视角大小不变），手势演示跟着推远、等比放大
+        val f = CARD_FAR; val dist = .62f * f; val base = Vector3(head.x - sin(yaw) * dist, head.y - .118f * f, head.z - cos(yaw) * dist)
+        Geo.pose(entity, base, rot, f); entity.addChild(cell)
         val bk = ModelEntity(Geo.rect(Vector3(0f, -.025f, -.07f), .25f, .21f), backMat); cell.addChild(bk)
         hand?.let { cell.addChild(it.entity) }
         listOf(dots, heads).forEach { p -> p.material.setDepthTest(false); cell.addChild(p.entity); p.setVisible(false) }

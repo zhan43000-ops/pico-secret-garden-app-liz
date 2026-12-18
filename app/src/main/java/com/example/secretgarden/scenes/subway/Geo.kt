@@ -91,8 +91,20 @@ internal object Geo {
     /** 会被反复换上换下的贴图：SDK 会自动释放没有材质在用的贴图，再次使用会崩溃，所以转为全局资源 */
     fun keptTexture(bmp: Bitmap): TextureResource = TextureResource.create(bmp).also { it.toGlobal() }
 
+    /**
+     * 共享贴图：花园途中才用到的图（开花特效、字幕、图标、地图）在地铁阶段用 [share] 提前建好并复用。
+     * 12-18 头显无响应的原因：花园渲染满载时主线程新建贴图要等 GPU，一次能卡几秒到一分多钟。
+     * 贴图默认跟着创建它的场景一起释放（地铁卸载后再用会闪退），所以共享贴图要转成全局（toGlobal），用前再检查是否仍有效。
+     * 没有登记过的 Bitmap 仍然每次新建，和以前一样。
+     */
+    private val shared = java.util.IdentityHashMap<Bitmap, TextureResource>()
+    fun share(bmp: Bitmap): TextureResource = synchronized(shared) {
+        shared[bmp]?.takeIf { it.valid } ?: TextureResource.create(bmp).also { it.toGlobal(); shared[bmp] = it }
+    }
+    fun texture(bmp: Bitmap): TextureResource = synchronized(shared) { shared[bmp]?.takeIf { it.valid } } ?: TextureResource.create(bmp)
+
     fun textured(bmp: Bitmap, mode: BlendingMode) = UnlitMaterial.create(mode).apply {
-        setBaseColorTexture(TextureResource.create(bmp))
+        setBaseColorTexture(texture(bmp))
         setBaseColor(Color4(1f, 1f, 1f, 1f))
         setCullingMode(MaterialCullingMode.NONE)
         setApplyToneMapping(false)

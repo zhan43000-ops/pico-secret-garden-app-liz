@@ -103,6 +103,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
     private lateinit var panoMat: UnlitMaterial
     private lateinit var panoEntity: Entity
     private lateinit var surroundMat: UnlitMaterial
+    private val planeMats = ArrayList<UnlitMaterial>()
     /** 车厢画面（全景 + 四周补边 + 反光人物），以眼睛为中心整体放大 */
     private val carriage = Entity().also { it.setName("carriage") }
     private var panoScale = cfg.f("subway", "panoScale", 1.5f)
@@ -195,6 +196,8 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         val o = root.convertPositionFrom(Vector3(0f, 0f, 0f), null)
         base = o; origin = o; applyPose()
         poseLids(0f, null)
+        // 花园里途中才会用到的贴图（开花特效、剧情字幕、小船图标）在地铁阶段提前建好，避免花园满载时新建贴图卡住主线程
+        runCatching { com.example.secretgarden.scenes.garden.GardenBloom.prewarm(); com.example.secretgarden.Subtitle.prewarm(); com.example.secretgarden.scenes.garden.TapIcon.prewarm(); com.example.secretgarden.ReturnPopup.prewarm() }.onFailure { Log.e(TAG, "prewarm", it) }
         runCatching { hmd.start() }.onFailure { Log.e(TAG, "hmd start failed", it) }
         startHands()
         val pose = withTimeoutOrNull(3000) { runCatching { hmd.dataFlow.first { it.hmdPose.position.y > 0.3f }.hmdPose.position }.getOrNull() }
@@ -303,6 +306,12 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         surroundMat = Geo.textured(Geo.bitmap(ctx, if (day) "subway/day_surround.jpg" else "subway/pano_surround.jpg"), BlendingMode.OPAQUE)
         val surround = ModelEntity(surroundMesh(), surroundMat)
         carriage.addChild(surround)
+        // 12-18 头显反馈：低头 / 抬头时看到的是补边球面的模糊贴图，"很明显是一张贴图"。
+        // 全景画面平视时只覆盖约下 40°、上 42°；在全景下沿、上沿接上真正的地板和天花板（颜色取自全景边缘，带细缝和明暗，外圈渐隐到补边球面）
+        val panoSrc = if (day) Geo.bitmapStraight(ctx, "subway/day_pano.webp") else Geo.bitmap(ctx, "subway/pano_full.jpg")
+        val floor = ModelEntity(planeMesh(eye.y + curve(CX, Y1, k).y, false), Geo.textured(planeTex(edgeColor(panoSrc, false), false), BlendingMode.TRANSPARENT).also { planeMats += it })
+        val ceiling = ModelEntity(planeMesh(eye.y + curve(CX, Y0, k).y, day), Geo.textured(planeTex(edgeColor(panoSrc, true), true), BlendingMode.TRANSPARENT).also { planeMats += it })
+        carriage.addChild(floor); carriage.addChild(ceiling)
         root.addChild(carriage); poseCarriage()
         step("pano")
         if (day) {
@@ -334,22 +343,24 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             skyRing?.let { Geo.drawOrder(it, g, 0) }
             treeRing?.let { Geo.drawOrder(it, g, 1) }
             Geo.drawOrder(surround, g, 2)
-            Geo.drawOrder(panoEntity, g, 3)
-            light?.let { Geo.drawOrder(it.entity, g, 4) }
-            Geo.drawOrder(dust.entity, g, 5)
-            hands?.order(g, 8)
-            bouquet?.let { Geo.drawOrder(it.entity, g, 10) }
-            Geo.drawOrder(holo.root, g, 6)
-            Geo.drawOrder(holo.text, g, 7)
-            Geo.drawOrder(hint, g, 11)
-            Geo.drawOrder(lids, g, 12)
+            Geo.drawOrder(floor, g, 3); Geo.drawOrder(ceiling, g, 3)
+            Geo.drawOrder(panoEntity, g, 4)
+            light?.let { Geo.drawOrder(it.entity, g, 5) }
+            Geo.drawOrder(dust.entity, g, 6)
+            hands?.order(g, 9)
+            bouquet?.let { Geo.drawOrder(it.entity, g, 11) }
+            Geo.drawOrder(holo.root, g, 7)
+            Geo.drawOrder(holo.text, g, 8)
+            Geo.drawOrder(hint, g, 12)
+            Geo.drawOrder(lids, g, 13)
             return
         }
         Geo.drawOrder(surround, g, 0)
-        Geo.drawOrder(panoEntity, g, 0)
-        refl?.let { Geo.drawOrder(it.entity, g, 1) }
-        Geo.drawOrder(holo.root, g, 2)
-        Geo.drawOrder(holo.text, g, 3)
+        Geo.drawOrder(floor, g, 1); Geo.drawOrder(ceiling, g, 1)
+        Geo.drawOrder(panoEntity, g, 2)
+        refl?.let { Geo.drawOrder(it.entity, g, 3) }
+        Geo.drawOrder(holo.root, g, 4)
+        Geo.drawOrder(holo.text, g, 5)
     }
 
     /** 白天窗外：天空和树林各是一个绕着乘客的圆筒，转动就是景色后退；挂在 carriage 下随车厢一起放大 */
@@ -492,7 +503,9 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         val gap = open * 0.62f                           // 0.25 m 处，0.62 已超出视野
         Geo.pose(lidTop, Vector3(0f, gap - 0.02f, -0.25f))
         Geo.pose(lidBottom, Vector3(0f, -gap + 0.02f, -0.25f))
-        if (open >= 1f) lids.components[ModelComponent::class.java]?.isVisible = false
+        // 12-18 修：以前把"隐藏"设在没有模型的父节点上，上下两片黑色眼皮其实一直留着，停在睁眼那一刻的位置：
+        // 低头看到下眼皮（黑屏），抬头看到上眼皮（白天车厢顶上一块黑）。睁开后直接关掉整组眼皮
+        lids.enabled = open < 1f
     }
 
     /** 睁眼曲线：先闭眼听声音 → 微微睁开 → 眨一下 → 慢慢完全睁开 */
@@ -522,6 +535,50 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
             uv += Vector2(fu, 1f - fv)
         }
         return Geo.grid(pos, uv, nx, ny, "pano")
+    }
+
+    /** 全景上沿 / 下沿一圈的平均颜色（不透明像素） */
+    private fun edgeColor(b: Bitmap, top: Boolean): Int {
+        val h = b.height; val rows = (h * 0.025f).toInt().coerceAtLeast(2); var r = 0L; var g = 0L; var bl = 0L; var n = 0L
+        for (j in 0 until rows) { val y = if (top) j else h - 1 - j
+            for (x in 0 until b.width step 8) { val c = b.getPixel(x, y); if (android.graphics.Color.alpha(c) < 200) continue
+                r += android.graphics.Color.red(c); g += android.graphics.Color.green(c); bl += android.graphics.Color.blue(c); n++ } }
+        if (n == 0L) return android.graphics.Color.rgb(120, 125, 115)
+        return android.graphics.Color.rgb((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
+    }
+
+    /** 地板 / 天花板贴图：底色 + 细缝 + 轻微颗粒，越往外越暗，最外圈渐隐（与补边球面衔接） */
+    private fun planeTex(c: Int, ceiling: Boolean): Bitmap {
+        val n = 512; val px = IntArray(n * n); val rnd = java.util.Random(if (ceiling) 7 else 3)
+        val r0 = android.graphics.Color.red(c); val g0 = android.graphics.Color.green(c); val b0 = android.graphics.Color.blue(c)
+        for (j in 0 until n) for (i in 0 until n) {
+            val u = i / (n - 1f) * 2f - 1f; val v = j / (n - 1f) * 2f - 1f; val d = kotlin.math.sqrt(u * u + v * v)
+            var k = (if (ceiling) 1.06f - 0.22f * d else 1.0f - 0.30f * d) + (rnd.nextFloat() - 0.5f) * 0.035f
+            // 地板：沿车厢方向的接缝；天花板：灯板分格
+            if (ceiling) { if (i % 96 < 2 || j % 128 < 2) k *= 0.90f } else if (j % 40 < 1) k *= 0.93f
+            val a = 1f - Geo.smooth((d - 0.72f) / 0.26f)
+            px[j * n + i] = android.graphics.Color.argb((a * 255).toInt().coerceIn(0, 255), (r0 * k).toInt().coerceIn(0, 255), (g0 * k).toInt().coerceIn(0, 255), (b0 * k).toInt().coerceIn(0, 255))
+        }
+        return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * 水平圆盘（车厢局部坐标，绕全景设计眼位 [eye]），半径 2.9 m（补边球面 3.2 m 以内）。
+     * [skipWindows]：白天天花板在正前方 ±75° 只铺内圈（半径 1.5 m），以免挡住透过车窗看到的天空
+     */
+    private fun planeMesh(y: Float, skipWindows: Boolean): MeshResource {
+        val seg = 72; val radii = floatArrayOf(0f, 0.5f, 1.0f, 1.5f, 2.0f, 2.45f, 2.9f); val R = radii.last()
+        val pos = ArrayList<Vector3>(); val uv = ArrayList<Vector2>(); val idx = ArrayList<Int>()
+        for (r in radii) for (i in 0..seg) { val a = i / seg.toFloat() * 2f * PI.toFloat() - PI.toFloat()
+            val x = r * sin(a); val z = -r * cos(a)
+            pos += Vector3(eye.x + x, y, eye.z + z); uv += Vector2(0.5f + x / (2f * R), 0.5f + z / (2f * R)) }
+        for (ri in 0 until radii.size - 1) for (i in 0 until seg) {
+            val mid = abs((i + 0.5f) / seg * 360f - 180f)          // 与正前方的夹角
+            if (skipWindows && radii[ri] >= 1.5f && mid < 75f) continue
+            val a = ri * (seg + 1) + i; val b = a + seg + 1
+            idx += listOf(a, b, a + 1, a + 1, b, b + 1)
+        }
+        return Geo.mesh(pos, uv, idx, "plane")
     }
 
     /** 包住全身的补边球面（半径 3.2 m，在全景外面），贴图是经纬图 */
@@ -645,7 +702,7 @@ class SubwayScene(private val ctx: Context, cfg: SceneConfig, val day: Boolean =
         // 投影亮起时车厢稍暗、轰鸣减半、风声和鸟鸣出现
         val e = (1f - 0.32f * holo.dim) * (1f - dark)
         for (m in outsideMats) m.setBaseColor(Color4(e, e, e, 1f))
-        panoMat.setBaseColor(Color4(e, e, e, 1f)); surroundMat.setBaseColor(Color4(e, e, e, 1f))
+        panoMat.setBaseColor(Color4(e, e, e, 1f)); surroundMat.setBaseColor(Color4(e, e, e, 1f)); for (m in planeMats) m.setBaseColor(Color4(e, e, e, 1f))
         if (phase != Phase.EXIT && phase != Phase.DONE) {
             SoundEngine.trainTarget = (if (day) 0.45f else 1f) * (1f - 0.5f * holo.dim)
             if (day) SoundEngine.dayTarget = 0.9f

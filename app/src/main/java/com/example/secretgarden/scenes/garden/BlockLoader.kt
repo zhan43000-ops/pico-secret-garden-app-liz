@@ -230,9 +230,6 @@ object BlockLoader {
             fun groundZ(x: Float, y: Float): Float { var best = Float.MAX_VALUE; var z = 0f; for (p in tour) { val d = hypot(p[0] - x, p[1] - y); if (d < best) { best = d; z = p[2] } }; return z }
             if (at != null) WalkMap.height(pos[0], pos[1])?.let { pos = floatArrayOf(pos[0], pos[1], it) }
             val hands = HandWalk(); scope.launch { hands.start() }; cleanups += { hands.stop() }
-            // 地图：摊开手掌浮现，握拳收起，另一只手捏住拖到右上角（GardenMap.kt）
-            val map = runCatching { GardenMap(ctx).also { content.addEntity(it.entity) } }.onFailure { Log.e(TAG, "map", it) }.getOrNull(); var mapForce: String? = null
-            cleanups += { map?.let { runCatching { content.removeEntity(it.entity) } } }
             var hint: WalkHint? = if (at == null && !Interact.revisit) WalkHint(Vector3(head.x, headY, head.z), headYawNow() ?: headYaw, WalkHint.WELCOME, 30f).also { content.addEntity(it.entity) } else null      // 从漩涡回来不再弹"又回到了秘密花园"卡片
             cleanups += { hint?.let { content.removeEntity(it.entity) }; hint = null }
             // 剧情字幕（Subtitle.kt）：取代码头、游泳、坐船的卡片提示
@@ -244,9 +241,9 @@ object BlockLoader {
             var boarded = 0L; var ashore = 0L; var ashorePrev = 0L
             /** 原地转身（左为正，弧度）；坐船时船头一起转 */
             fun rotate(a: Float) { val g = atan2(-tan[0], tan[1]) + a; tan = floatArrayOf(-sin(g), cos(g)); if (Boat.riding) Boat.turnTo(tan).let { pos = floatArrayOf(it[0], it[1], it[2]) } }
-            var dbgPaddle: FloatArray? = null; var dockShown = false; var strokesSeen = 0; var dbgStrokeT = 0f
+            var dbgPaddle: FloatArray? = null; var dockShown = false; var spawn: FloatArray? = null; var strokesSeen = 0; var dbgStrokeT = 0f
             val swim = Swim(content, root); cleanups += { swim.dispose() }; var edge = 0L; var edgePrev = 0L; var walked = 0f; var foot = 1f; var lastRustle = 0L
-            // 拾起后不再弹"开出了一朵花　已拾起 k / n"提示牌，进度看手上的地图（GardenMap）
+            // 拾起后不再弹"开出了一朵花　已拾起 k / n"提示牌（掌心地图已在 12-18 删除）
             fun startSwim(dx: Float, dy: Float) { swim.dive(pos[0], pos[1], pos[2] + eye, dx, dy) }
             /** 自由移动：到边界时贴着边滑动，不会卡死；走到水边继续往前就跳下去游泳；坐船只在水面上走，遇岸贴着岸滑 */
             fun go(dx: Float, dy: Float, now: Long) {
@@ -290,8 +287,7 @@ object BlockLoader {
                 } else {
                     if (now - lastStickRead > 500) { lastStickRead = now
                         dbgStick = dbg("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 3 }?.toFloatArray()
-                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray()
-                        mapForce = dbg("map") }
+                        dbgPaddle = dbg("paddle")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 2 }?.toFloatArray() }
                     val sx = dbgStick?.get(0) ?: lx; val sy = dbgStick?.get(1) ?: ly; val tr = dbgStick?.get(2) ?: rx
                     var moved = false
                     if (swim.active) {
@@ -303,7 +299,10 @@ object BlockLoader {
                     } else swim.idle(dt)
                     Boat.tickIcons(root, dt, pos[0], pos[1]); Interact.tickGlow(android.os.SystemClock.uptimeMillis() % 1000000 / 1000f, pos[0], pos[1])
                     // 码头尽头 / 小船旁边：提示可以坐船或游泳，离开 4 米后再来会重新提示
-                    if (!swim.active && !Boat.riding) {
+                    // 出生点离码头尽头只有约 1.4 米：以前一进花园就和欢迎卡片同时弹出、走到船边时早已消失。
+                    // 现在等欢迎卡片收起、并且离出生点走开 1 米以上才判断
+                    val sp = spawn ?: pos.copyOf().also { spawn = it }
+                    if (!swim.active && !Boat.riding && hint == null && hypot(pos[0] - sp[0], pos[1] - sp[1]) > 1f) {
                         val de = tour.last(); val dd = minOf(hypot(pos[0] - de[0], pos[1] - de[1]), hypot(pos[0] - Boat.x, pos[1] - Boat.y) - 0.6f)
                         if (!dockShown && dd < 1.5f) { dockShown = true; story?.remove(); story = com.example.secretgarden.Subtitle(content, com.example.secretgarden.Subtitle.DOCK); Log.i(TAG, "story: dock") } else if (dockShown && dd > 4f) dockShown = false
                     }
@@ -330,14 +329,11 @@ object BlockLoader {
                             val g = atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off)
                             if (!swim.active) { val v = (if (Boat.riding) paddleBoatSpeed else paddleSpeed) * pw * dt; go(-sin(g) * v, cos(g) * v, now); moved = true }
                             else if (stroke) swim.stroke(-sin(g), cos(g), if (pw > 0f) 0.55f + 0.45f * pw else -0.45f, hands.core.strokeSide)
-                        } else if (stroke && swim.active) SoundEngine.play("stroke", 0.5f, if (tw > 0f) -0.5f else 0.5f)
+                        } else if (stroke && swim.active) { val g = atan2(-tan[0], tan[1]); swim.stroke(-sin(g), cos(g), 0.55f, hands.core.strokeSide) }     // 手势没认成"前进/后退"时，划一下也往前游（以前只有水声）
                         if (stroke && Boat.riding) SoundEngine.play("stroke", 0.6f, hands.core.strokeSide * -0.5f)
                         hands.takeGrab()?.let { gp -> Interact.grabAt(root.convertPositionFrom(gp, null)) }
                         palmUp = hands.palmUp; wave = hands.wave
                         story?.let { st -> if (!st.tick(dt, hp, yawNow)) story = null }
-                        map?.let { m -> var off = yawNow - headYaw; while (off > Math.PI) off -= (2 * Math.PI).toFloat(); while (off < -Math.PI) off += (2 * Math.PI).toFloat()
-                            m.tick(dt, hands.pose, hp, hmd.latestData?.hmdPose?.rotation, Interact.pickedIds(), pos[0], pos[1], atan2(-tan[0], tan[1]) + (if (Boat.riding) 0f else off),
-                                com.example.secretgarden.ReturnPopup.showing, mapForce) }
                         if (hideHint) { hideHint = false; hint?.let { content.removeEntity(it.entity) }; hint = null }
                         hint?.let { h -> if (tapHint) h.dismiss(); if (!h.tick(dt, hands.touch)) { content.removeEntity(h.entity); hint = null } }; tapHint = false
                     }

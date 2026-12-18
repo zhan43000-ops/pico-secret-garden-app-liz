@@ -33,8 +33,10 @@ import kotlin.math.sin
  * 网格在后台线程 [pool] 写，主线程提交；粒子每帧在主线程算（位置直接由时间算出）。
  */
 internal class GardenBloom(sp: BloomSpecies, seed: Int, base: Vector3, scale: Float, spray: Vector3, private val pool: ExecutorService) {
-    private companion object {
-        const val PN = 240; const val AMB = 16
+    internal companion object {
+        /** 地铁阶段提前建好开花特效的贴图，种花时不再新建 */
+        fun prewarm() { for (b in listOf(dot(), glow(), ring(), mist())) Geo.share(b) }
+        private const val PN = 240; private const val AMB = 16
         val GOLD = floatArrayOf(1f, .92f, .64f); val WHITE = floatArrayOf(1f, 1f, .96f)
         var dotBmp: Bitmap? = null; var glowBmp: Bitmap? = null; var ringBmp: Bitmap? = null; var mistBmp: Bitmap? = null
         fun tex(n: Int, f: (Float) -> Float): Bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).also { b ->
