@@ -39,3 +39,6 @@ google-services.json
 *.blend@
 # 运行截图之外的临时产物
 .kotlin/
+.vibelab/
+/assets/
+/.pico-env.json

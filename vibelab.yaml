@@ -1,0 +1,46 @@
+app:
+  id: "7720350060013469705"
+  name: 秘密花园 Mini Garden
+  slogan: 通勤列车上翻开一本绘本，走进花园拾起遗落之物，再把花朵送给身边的人
+  description: |-
+    【PICO Space Program 参赛作品】
+    主人公在日常上下班的列车上，偶然看到一本《秘密花园》绘本，由此开启两章绘本故事。
+
+    第一章「不弃微末，常常播种」：全沉浸进入由世界模型生成的花园。双手交替滑动向前行走，捏一下拾起人类遗落在草木间的垃圾，原地便会长出一束花；还可以划船、游泳探索水面，整座花园一共可以收获 7 束花。
+
+    第二章「常常期待，有时收获」：回到现实空间（混合现实）。左手提取花朵向前抛出，右手大胆挥动花束让花朵散开，把在花园里收获的花分享给身边的人，种下后还会冒出开心的表情。
+
+    全部场景与角色由团队手绘原画创作（开头地铁场景已获原作者二次创作授权），配有钢琴与颂钵的疗愈配乐，希望带来一段放松、脑洞大开的通勤小旅程。
+  tags:
+    - 休闲益智
+  category: application
+  icon: assets/icon.jpg
+  landscape: assets/landscape.png
+  detail_images:
+    - assets/detail-1.png
+    - assets/detail-2.png
+    - assets/detail-3.png
+    - assets/detail-4.jpg
+  videos: []
+version:
+  name: "1.0"
+  notes: |-
+    首个参赛版本：
+    1. 新增地铁序章与绘本翻页开场，夜间与白天两段列车场景；
+    2. 新增第一章沉浸式花园：手势行走、捏取垃圾长出花束、划船与游泳，共 7 束花可收获；
+    3. 新增第二章混合现实种花：左手抛花、右手挥动花束散花，种花后出现开心表情；
+    4. 新增钢琴与颂钵配乐、白天风声等环境音；
+    5. 优化头显性能，修复卡顿与闪退问题。
+build:
+  repo_url: https://github.com/zhan43000-ops/pico-secret-garden-app-liz
+  repo_visibility: public
+  tech_stack: android_spatial
+  ai_tool: Claude Code
+  ai_model: claude-opus-5-5
+  features:
+    - hand_tracking
+    - mixed_reality
+  teammates:
+    - 詹思彤
+    - 邹铭恩
+    - 姚子艺
