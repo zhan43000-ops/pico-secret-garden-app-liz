@@ -30,9 +30,9 @@
 
 和现实世界一样，把垃圾丢掉是一件非常容易的事，把它捡起来却不是，所以拾取的过程可能会有一点麻烦（之后我们也会继续优化手势交互）。也希望老师们都能把 7 件垃圾找到、捡起，收获美丽的花束，解锁故事的第二章 🫶 感恩！
 
-**教程视频**（约 54 秒，点击图片播放）：
+**教程视频**（约 54 秒、22 MB，点击图片下载观看）：
 
-[![捡垃圾教程视频](docs/media/litter-tutorial-cover.jpg)](docs/media/litter-tutorial.mp4)
+[![捡垃圾教程视频](docs/media/litter-tutorial-cover.jpg)](https://github.com/zhan43000-ops/pico-secret-garden-app-liz/raw/main/docs/media/litter-tutorial.mp4)
 
 **位置指引**：下图标出了每一件垃圾的位置和实拍样子，数字是推荐的拾取顺序。捡的时候请先走到垃圾跟前（它上方有一团暖色光晕），用手的射线对准它再捏一下；或者直接把手伸到它上方约 35 cm 内捏一下。没反应的话多试几次，换一只手，或者再靠近一点。
 
