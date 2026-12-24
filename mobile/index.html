@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0a1a14"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>秘密花园</title><meta name="description" content="搭上夜行列车，去秘密花园拾起散落的垃圾，让它们重新开出花来。">
+<meta property="og:title" content="秘密花园 · 手机版"><meta property="og:image" content="img/key.webp"><link rel="icon" href="img/icon.webp"><link rel="apple-touch-icon" href="img/icon.webp">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+<div id="water"></div>
+<div id="hud">
+  <div id="top"><div id="slots" hidden></div><button id="menu" aria-label="菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button></div>
+  <canvas id="map" width="210" height="210" hidden></canvas>
+  <div id="toast"></div><div id="sub"></div><div id="hint"></div>
+  <div id="joy" hidden><div id="knob"></div></div><div id="acts"></div>
+  <div id="arrow"><svg viewBox="0 0 24 24"><path d="M5 4l15 8-15 8 4-8z" fill="#ffe08a"/></svg><span></span></div>
+</div>
+<div id="fade"></div>
+<div id="dialog"></div>
+<div id="load"><div id="ltext"></div><div class="track"><div id="bar"></div></div></div>
+<div id="title">
+  <div class="tbox"><p class="en">Secret Garden</p><h1>秘密花园</h1><p class="lead">搭上夜行列车，去拾起散落的垃圾，<br>让它们重新开出花来。</p>
+  <button class="btn big" id="start">开始旅程</button>
+  <div class="jump"><button data-go="garden">直接去花园</button><button data-go="day">第二章</button></div>
+  <p class="tip">戴上耳机更沉浸 · 首次需加载约 14 MB，建议连 Wi-Fi</p></div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

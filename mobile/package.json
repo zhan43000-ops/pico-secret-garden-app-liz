@@ -1,0 +1,1 @@
+{"name":"secret-garden-mobile","private":true,"version":"0.1.0","type":"module","scripts":{"dev":"vite --host","build":"vite build","assets":"node tools/build-splats.mjs && bash tools/build-media.sh"},"dependencies":{"@sparkjsdev/spark":"^2.4.0","three":"^0.188.0"},"devDependencies":{"@gltf-transform/cli":"^4.5.1","qrcode":"^1.5.4","vite":"^8.4.6"}}
